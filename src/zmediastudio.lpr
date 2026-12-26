@@ -6,6 +6,8 @@ program zmediastudio;
 
 {$mode objfpc}{$H+}
 
+{$IFDEF MSWINDOWS}{$R zmediastudio.res}{$ENDIF}
+
 uses
   Interfaces, Forms, SysUtils, Classes,
   MediaKitStudio.Cli, MediaKitStudio.ProcessBus, MediaKitStudio.Main;

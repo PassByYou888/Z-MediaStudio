@@ -1,7 +1,8 @@
-param(
-  [string]$Version = '3.0.0',
+﻿param(
+  [string]$Version = '3.1.0',
   [string]$Repo = (Split-Path -Parent $PSScriptRoot),
-  [string]$Builder = $env:ZMS_INSTALLER_BUILDER
+  [string]$Builder = $env:ZMS_INSTALLER_BUILDER,
+  [string]$FfmpegDir = $env:ZMS_FFMPEG_DIR
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,23 @@ Copy-Item -LiteralPath $exe -Destination (Join-Path $stageRoot 'zmediastudio.exe
 $zipDll = Join-Path $Repo 'bin\z_ipc_64.dll'
 if (-not (Test-Path -LiteralPath $zipDll)) { throw "Missing ZIPC dll: $zipDll" }
 Copy-Item -LiteralPath $zipDll -Destination (Join-Path $stageRoot 'z_ipc_64.dll')
+# 可选：随包捆绑预编译 FFmpeg（Windows 共享库版：ffmpeg.exe + av*/sw* dll）
+if (-not $FfmpegDir) {
+  foreach ($cand in @((Join-Path $Repo 'third_party\ffmpeg-win64'), 'G:\Z-Raster\tools\Binary\FFMPEG_x64')) {
+    if (Test-Path -LiteralPath (Join-Path $cand 'ffmpeg.exe')) { $FfmpegDir = $cand; break }
+  }
+}
+if ($FfmpegDir -and (Test-Path -LiteralPath (Join-Path $FfmpegDir 'ffmpeg.exe'))) {
+  $ffNames = @('ffmpeg.exe','avcodec-57.dll','avdevice-57.dll','avfilter-6.dll','avformat-57.dll','avutil-55.dll','postproc-54.dll','swresample-2.dll','swscale-4.dll')
+  foreach ($n in $ffNames) {
+    $src = Join-Path $FfmpegDir $n
+    if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $stageRoot $n) }
+  }
+  Copy-Item -LiteralPath (Join-Path $Repo 'assets\icon\zmediastudio.ico') -Destination (Join-Path $stageRoot 'zmediastudio.ico')
+  "FFMPEG_BUNDLED=$FfmpegDir"
+} else {
+  'FFMPEG_BUNDLED=none'
+}
 foreach ($name in @('README.md','README_en.md','LICENSE','THIRD_PARTY_NOTICES.md','PLATFORM_COMPATIBILITY.md','llms.txt')) {
   Copy-Item -LiteralPath (Join-Path $Repo $name) -Destination $stageRoot
 }

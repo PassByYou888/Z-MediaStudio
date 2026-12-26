@@ -80,6 +80,12 @@ end;
 
 procedure TMediaKitStudioMainForm.FormCreate(Sender: TObject);
 begin
+{$IFDEF MSWINDOWS}
+  try
+    Application.Icon.Handle := LoadIconW(GetModuleHandle(nil), 'MAINICON');
+  except
+  end;
+{$ENDIF}
   FShotDone := False;
   FShotPath := ArgValue('--demo-shot', '');
   FShotPage := StrToIntDef(ArgValue('--shot-page', '0'), 0);

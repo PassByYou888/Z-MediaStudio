@@ -764,7 +764,7 @@ begin
   FSurface.FillRect(34, 27, 3, 10, MediaRGB(255, 255, 255));
   FSurface.FillRect(37, 30, 3, 4, MediaRGB(255, 255, 255));
   Txt('Z-MediaStudio', 62, 12, 180, 18, FTheme.Text, True);
-  Txt('v3.0.0 · ZIPC 多进程媒体工作台', 62, 36, 230, 11, FTheme.Text2, False, maLeft, True);
+  Txt('v3.1.0 · ZIPC 多进程媒体工作台', 62, 36, 230, 11, FTheme.Text2, False, maLeft, True);
   case FPage of
     spOverview: begin title := '总览'; sub := '子进程媒体任务、播放、流媒体与智能体入口'; end;
     spPlayer: begin title := '播放器'; sub := '原生播放本地视频与音频'; end;
@@ -1314,7 +1314,7 @@ begin
   Txt('产品信息', X, iy, W, 14, FTheme.Text, True); Inc(iy, 24);
   Card(X, iy, W, 118, FTheme.Surface, 10);
   Txt('Z-MediaStudio', X + 14, iy + 12, W - 28, 15, FTheme.Text, True);
-  Txt('版本 3.0.0 · 多进程架构', X + 14, iy + 38, W - 28, 11.5, FTheme.Text2);
+  Txt('版本 3.1.0 · 多进程架构', X + 14, iy + 38, W - 28, 11.5, FTheme.Text2);
   Txt('引擎 Z-MediaKit', X + 14, iy + 58, W - 28, 11.5, FTheme.Text2);
   Txt('界面：LCL 宿主 + GDI+ 自绘渲染主壳', X + 14, iy + 78, W - 28, 11, FTheme.Text2, False, maLeft, True);
   Txt('许可证 GPL-3.0-or-later · 全开源', X + 14, iy + 96, W - 28, 11, FTheme.Muted);
@@ -2351,7 +2351,7 @@ begin
     cx + 74, cy + 52, cw - 90, 12, FTheme.Text2, False, maLeft, True);
   Txt('v3：全部重活子进程化 · ZIPC + LingoFuse · zShell 调度 · 可选 FFmpeg 桥接 · 原生 MCP',
     cx + 74, cy + 76, cw - 90, 11.5, FTheme.Accent, False, maLeft, True);
-  Txt('版本 3.0.0 · 引擎 Z-MediaKit · 许可证 GPL-3.0-or-later · 全开源',
+  Txt('版本 3.1.0 · 引擎 Z-MediaKit · 许可证 GPL-3.0-or-later · 全开源',
     cx + 74, cy + 102, cw - 90, 11, FTheme.Muted, False, maLeft, True);
   Inc(cy, 154);
 

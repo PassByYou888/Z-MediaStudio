@@ -55,7 +55,7 @@ const
   InspectorW = 312;
   StatusH = 30;
   TaskBarH = 72;
-  StudioVersionLabel = '3.0.0';
+  StudioVersionLabel = '3.1.0';
 
 implementation
 
