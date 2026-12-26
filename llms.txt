@@ -7,13 +7,14 @@
 - Media probe: format sniffing (extension + magic) and MP4/MKV/FLAC track parsing (codec, resolution, sample rate, channels, duration)
 - Raw-stream mux: H.264/H.265 Annex-B video + raw audio (MP3/AAC ADTS/FLAC/Opus, auto-detect) -> MP4 / MKV / FLAC
 - Container demux: MP4/MKV/FLAC -> Annex-B video + raw audio
-- Audio transcode: WAV/MP3/AAC ADTS/FLAC/Opus/MP4/MKV audio track -> MP3 / AAC / FLAC / Opus (Opus fixed 48000 Hz, max 2 channels)
+- Audio transcode: WAV/MP3/AAC ADTS/FLAC/Opus/MP4/MKV audio track -> MP3 / AAC / FLAC / Opus (Opus fixed 48000 Hz, max 2 channels); v1.1 adds a desktop batch queue (add/multi-add, progress bar, cancel, per-job status/log)
 - Demo generation: synthesized color bars + 440 Hz tone encoded through TContainerEncoder
 - Format center: 11 format profiles and capability matrix
 
 ## Interfaces
 
-- GUI (Windows x64, LCL, .lfm+.pas): 4 tabs — 1 Media Probe, 2 Mux & Demux, 3 Audio Transcode, 4 MCP API & Z-AgentHub; light/dark themes; About dialog
+- GUI (Windows x64, LCL, .lfm+.pas): 4 tabs — 1 Media Probe, 2 Mux & Demux, 3 Audio Transcode (single + batch queue with progress/cancel), 4 MCP API & Z-AgentHub; light/dark themes; About dialog
+- Capability page: https://zpascal.net/capability/z-mediastudio.html | Project page: https://zpascal.net/project.html?id=z-mediastudio
 - CLI: zmediastudio.exe --help (--smoke, --probe, --format-center, --mux, --demux, --transcode, --gen-demo, --mcp-http, --mcp-stdio)
 - MCP: POST /mcp, GET /health, OPTIONS 204; Bearer token; serverName zmediastudio-mcp; 7 tools:
   mediakit_ping, mediakit_probe, mediakit_format_center, mediakit_mux_raw, mediakit_demux, mediakit_transcode_audio, mediakit_generate_demo
@@ -22,7 +23,8 @@
 ## Build / verify
 
 - Build: pmmake.exe pmmake.pms --build --mode=Release -> bin\zmediastudio.exe (Lazarus 4.8, FPC 3.2.2)
-- Verification: --smoke 21/21 PASS; --ui-smoke 10/10 PASS; scripts/test-mcp-agenthub.ps1 23/23 PASS
+- Verification: --smoke 21/21 PASS; --ui-smoke 15/15 PASS; scripts/test-mcp-agenthub.ps1 23/23 PASS; scripts/demo-agent-call.ps1 real-agent demo succeeded (2 mediakit_* tool calls, see docs/agent_demo.md)
+- Version: 1.1.0
 - Screenshots: docs/screenshots/01..10_*.png (light/dark, 4 pages + About)
 
 ## License
