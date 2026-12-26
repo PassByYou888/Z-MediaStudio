@@ -4,9 +4,12 @@
 
 > 中文版：[README.md](README.md) | English: [README_en.md](README_en.md) · 摘要：[llms.txt](llms.txt)
 
-**Z-MediaStudio 2.0 是纯 Pascal 原生媒体引擎 Z-MediaKit 的全能媒体工作台桌面扩展**：把视频转码、音频转码与批量队列、封装解封装、本地视频/音频播放、RTMP/RTSP 推流、拉流录制与内置中继服务，统一包装成一套独立桌面程序；程序内部**原生内置 13 工具 MCP 服务**，可直接接入 **Z-AgentHub**。
+**Z-MediaStudio 3.0 是纯 Pascal 原生媒体引擎 Z-MediaKit 的全能媒体工作台桌面扩展**：把视频转码、音频转码与批量队列、封装解封装、本地视频/音频播放、RTMP/RTSP 推流、拉流录制与内置中继服务，统一包装成一套独立桌面程序；v3 起**媒体任务全部子进程化**——由 `zShell` 派生 worker 子进程、经 `ZIPC` + LingoFuse RPC 调度，并可选接入 FFmpeg 桥接子进程（`off / auto / always`，遇原生不支持自动回退）；程序内部**原生内置 13 工具 MCP 服务**，可直接接入 **Z-AgentHub**。
 
-一句话：**功能实体是纯原生 Z-MediaKit 引擎，对外两张脸——给人操作的渲染式 UI，给智能体调用的 MCP API；不捆绑 FFmpeg，不启动任何外部媒体进程。**
+一句话：**功能实体是 Z-MediaKit 引擎，对外两张脸——给人操作的渲染式 UI，给智能体调用的 MCP API；重活都在独立 worker 子进程里跑，FFmpeg 是可选后端、不随包捆绑。**
+
+> v3.0 变更详见 [`docs/release_notes_3.0.0.md`](docs/release_notes_3.0.0.md) 与 [`docs/DESIGN.md`](docs/DESIGN.md)、[`docs/v3_MULTIPROCESS_ARCHITECTURE.md`](docs/v3_MULTIPROCESS_ARCHITECTURE.md)。
+> 运行时需要 `zmediastudio.exe` 与 `z_ipc_64.dll` 同目录。
 
 | 能力 | UI 入口 | 智能体工具 |
 |---|---|---|
@@ -32,6 +35,34 @@
 ## 1. 界面实拍
 
 全部截图由程序自身渲染表面导出（`--demo-shot` + `--shot-page` + `--shot-theme` + `--shot-tab` + `--shot-demo`），不是后期合成，也不依赖桌面抓屏。
+
+### v3.0（当前版本，七页渲染式界面 · 含进程总线页）
+
+**总览**（深色 / 浅色）：
+
+![总览 · 深色 v3](docs/screenshots_v3/01_overview_dark.png)
+![总览 · 浅色 v3](docs/screenshots_v3/11_overview_light.png)
+
+**进程总线**（v3 新增，深色 / 浅色）——统计卡、进程拓扑、FFmpeg 策略切换与总线轨迹：
+
+![进程总线 · 深色](docs/screenshots_v3/02_process_dark.png)
+![进程总线 · 浅色](docs/screenshots_v3/12_process_light.png)
+
+**播放器**（深色 / 浅色）：
+
+![播放器 · 深色 v3](docs/screenshots_v3/03_player_dark.png)
+![播放器 · 浅色 v3](docs/screenshots_v3/13_player_light.png)
+
+**转换 · 视频转码（经 worker 子进程执行）**：
+
+![视频转码 · 深色 v3](docs/screenshots_v3/04_convert_dark.png)
+
+**MCP · Agent** 与 **关于**（深色）：
+
+![MCP · 深色 v3](docs/screenshots_v3/05_mcp_dark.png)
+![关于 · 深色 v3](docs/screenshots_v3/06_about_dark.png)
+
+### v2.0（历史存档）
 
 **总览**（深色 / 浅色）：
 
