@@ -1,128 +1,158 @@
-# Z-MediaStudio 界面设计说明（UI_DESIGN）
+# Z-MediaStudio 2.0 界面设计规范（渲染主壳）
 
-本篇记录 Z-MediaStudio 桌面界面遵循的设计规范、窗体与控件清单、主题配色、资源文件结构与已知限制，供后续维护与 Z 系其它 LCL 工具参考。
+> 本文件按 UI 知识库 `00_刚性红线` 要求先于新版 UI 代码定稿；配套产品定义见 `docs/UI_PRODUCT_DESIGN.md`。
+> 架构选择：**LCL 宿主窗体（.lfm + .pas）+ GDI+ 自绘渲染主壳**，对齐 Z-Studio 2.13 / Z 系最新渲染主壳路线。
 
-## 1. 工艺规范
+## 1. 宿主与渲染分层
 
-- **窗体成对文件**：界面一律用 Lazarus 窗体设计文件（`.lfm`）+ 代码单元（`.pas`）成对实现，绝不在代码里直接创建控件拼布局。
-  - `src/MediaKitStudio.Main.lfm` ↔ `src/MediaKitStudio.Main.pas`（主窗体，1360 × 880）
-  - `src/MediaKitStudio.About.lfm` ↔ `src/MediaKitStudio.About.pas`（关于窗口）
-- **标题与说明可读**：界面文字全部为中文，正文用 `Font.Height = -13`（约 10pt）、主标题 `-23`（约 17pt）；每个页签、分组框、按钮等关键控件都写了明确的标题与提示标签（如 `LblMuxHint`、`LblAudioHint`、`LblMcpHubHint`）。
-- **双主题全亮全黑**：浅色与深色由 `MediaKitStudio.Theme.pas` 的 `GZPalette` 调色板统一驱动，`ApplyTheme` 一次性应用到主窗体与关于窗口。
-- **控件样式集中管理**：`StyleMemo` / `StyleEdit` / `StyleCombo` / `StyleGrid` / `StyleStatusBar` / `StyleGroup` / `StylePanel` 七个样式过程统一负责控件在双主题下的底色、文字色与网格线色。
-- **不弹中间对话框**：所有操作结果写入页面内的日志框或底部状态栏；只有「关于」是独立小窗口。
-- **不联网、不写注册表**：只有点「启动 MCP 服务」或使用 `--mcp-http` 时才监听 `127.0.0.1`。
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 宿主窗体 | `src/MediaKitStudio.Main.lfm/.pas` | 窗口生命周期、PaintBox、隐藏 TEdit、计时器、原生文件对话框 |
+| GDI+ 绑定 | `src/MediaKitStudio.GdiPlus.pas` | Windows 自带 gdiplus.dll 的最小扁平 API |
+| 渲染表面 | `src/MediaKitStudio.Render.pas` | 抗锯齿圆角、渐变、文本、路径、位图、视频帧绘制 |
+| 界面壳 | `src/MediaKitStudio.Shell.pas` | 六页布局、命中测试、主题、所有视觉与交互状态 |
+| 业务桥 | `src/MediaKitStudio.Tasks.pas` 等 | 后台任务线程、播放器、MCP/流媒体服务与模型同步 |
 
-## 2. 主窗体结构
+硬性规则：所有可见界面元素均在 `Shell.pas` 中绘制，不再使用可见 LCL 按钮/标签/PageControl；`.lfm` 中只允许 `PaintBox`、隐藏 `TEdit`、计时器和对话框。
 
-```
-ZMediaStudioMainForm（1360 × 880，ClientWidth/ClientHeight 见 .lfm）
-├─ MainMenu：文件(&F) [打开媒体文件并探测… / 生成演示样片并探测 / 退出] · 视图(&V) [切换浅色 / 深色] · 帮助(&H) [关于 Z-MediaStudio]
-├─ PanelHeader：LblBrand（"Z-MediaStudio" 强调色）+ LblBrandSub（一句话定位） + BtnToggleTheme（深色模式）+ BtnAbout（关于）
-├─ PanelBody（alClient）
-│   └─ PageMain（TPageControl，4 个 TTabSheet）
-│       ├─ TabProbe   「① 媒体探测」
-│       │   ├─ PanelProbeTop：LblProbePath、EditProbePath、BtnBrowseProbe（浏览…）、BtnProbeDemo（演示样片）、BtnProbeRun（开始探测）
-│       │   ├─ GridProbeTracks（TStringGrid，列宽 72/104/168/62/72/76/56）
-│       │   └─ PanelProbeMemo：LblProbeResultTitle（探测报告）+ MemoProbeResult（TMemo）
-│       ├─ TabConvert 「② 封装与解封装」
-│       │   ├─ GroupMux（TGroupBox）：EditMuxVideo/Audio/Out、ComboMuxFormat、ComboMuxAudioCodec、EditMuxFps、BtnMuxRun、各「浏览…」按钮、LblMuxHint
-│       │   ├─ GroupDemux（TGroupBox）：EditDemuxIn、EditDemuxVOut、EditDemuxAOut、BtnDemuxRun、各「浏览…」按钮
-│       │   └─ PanelConvertLog（alBottom）：LblConvertLogTitle（执行日志）+ MemoConvertLog
-│       ├─ TabAudio   「③ 音频转码」
-│       │   ├─ PanelAudioTop：EditAudioIn、EditAudioOut、ComboAudioCodec、ComboAudioContainer、ComboAudioRate、ComboAudioChannels、ComboAudioBitrate、BtnTranscodeRun、各「浏览…」按钮、LblAudioHint
-│       │   ├─ PanelAudioQueue（alTop，252）：GroupAudioQueue（Caption " 批量转码队列 "）含 BtnAudioAddQueue（加入队列）、BtnAudioBatchAdd（批量添加…）、BtnBatchStart（开始队列）、BtnBatchCancel（取消队列）、BtnBatchClear（清空队列）、LblQueueStatus、QueueProgress（TProgressBar，Max=100）、GridQueue（5 列 #/输入文件/输出文件/状态/结果 摘要）
-│       │   └─ PanelAudioLog（alClient）：LblAudioLogTitle（转码结果）+ MemoAudioLog
-│       └─ TabMcp     「④ MCP API · Z-AgentHub」
-│           ├─ PanelMcpTop：EditMcpHost、EditMcpPort、EditMcpToken、BtnMcpToggle（启动/停止 MCP 服务）、LblMcpState（状态：未启动）、LblMcpEndpoint、LblMcpHubHint
-│           └─ PanelMcpBody：PanelMcpTools（LblMcpToolsTitle "MCP 工具 · 7 个（tools/list）" + GridMcpTools，列宽 172/432）| PanelMcpLog（LblMcpLogTitle "+ MCP 请求日志" + MemoMcpLog）
-├─ StatusBar（底部状态栏）
-├─ OpenDialogAny（TOpenDialog）· SaveDialogAny（TSaveDialog）
-└─ TimerShot（TTimer，截图/冒烟延时触发）· TimerPoll（TTimer，MCP 状态轮询）
-```
+## 2. 画布与栅格
 
-关于窗口 `AboutForm`（776 × 648 左右）：`LblAboutTitle`、`LblAboutVersion`（"1.1.0 · Z-MediaKit 引擎 · 原生 MCP API（2025-06-18）· GPL-3.0-or-later"）、`LblAboutDesc`、`LblAboutFeatures`（功能一览）、`LblAboutLinks`（开源地址与引擎）、`BtnAboutClose`。
+- 默认窗口：1480×940；最小 1240×780。所有坐标按当前宽高动态布局。
+- 顶栏 64px；左导航 212px；右侧检查器 312px；底部任务条 72px；状态栏 30px。
+- 主内容区边距 20px；卡片间距 14px；圆角 12px（大面板 16px，小按钮 8px）。
+- 字体：`Microsoft YaHei UI`；品牌 20 Bold，页面标题 19 Bold，区块标题 14 Bold，正文 13，次级 12，说明 11。
 
-## 3. 控件清单（本工程实际使用）
+## 3. 主题 Token
 
-| 类别 | 控件 | 用途 |
-|---|---|---|
-| 容器 | `TForm`/`TPanel`/`TPageControl` 等 | 窗体、页眉、分组、四页签主区域 |
-| 菜单 | `TMainMenu`、`TMenuItem` | 文件 / 视图 / 帮助 |
-| 输入 | `TEdit`、`TComboBox` | 路径、端口、Token 与编码/格式选择 |
-| 动作 | `TButton` | 探测、封装/解封装、转码、队列、MCP、主题 |
-| 展示 | `TLabel`/`TStringGrid`/`TMemo` 等 | 提示、轨道/工具/队列表、日志、进度、状态栏 |
-| 对话框 | `TOpenDialog`、`TSaveDialog` | 选文件（队列支持多选） |
-| 定时 | `TTimer` | 延时截图 / 冒烟 / MCP 状态轮询 |
+### 3.1 深色（默认）
 
-`TStringGrid` 的使用要点：填充分列内容时先设置 `StrictDelimiter := True; QuoteChar := #0;`，再写 `DelimitedText`，避免 `TStringList.DelimitedText` 在 `StrictDelimiter=False` 时把空格也当分隔符导致列错位（探测页曾因此列错位，已修复）。封装页日志面板 `PanelConvertLog` 的 `Align` 为 `alBottom`，不得改成 `alClient`，否则会盖住上方的 `GroupMux` / `GroupDemux`。
+| Token | 色值 | 用途 |
+| --- | --- | --- |
+| bg | `#080D16` | 窗口底色 |
+| bg2 | `#0C1320` | 左侧导航/顶栏 |
+| surface | `#101927` | 主内容卡片 |
+| surface2 | `#142033` | 次级卡片/悬浮 |
+| inset | `#0A111D` | 输入框、视频舞台、日志底 |
+| border | `#223149` | 卡片描边 |
+| borderSoft | `#1A2639` | 分隔线 |
+| text | `#EEF3FC` | 主文字 |
+| text2 | `#A9B8D0` | 次级文字 |
+| muted | `#6E809B` | 弱说明 |
+| accent | `#5C8DFF` | 主操作/选中 |
+| accent2 | `#8B6CFF` | 渐变辅助 |
+| success | `#3DDC97` | 成功/运行 |
+| warning | `#F6B85A` | 警告 |
+| danger | `#FF6B82` | 失败/危险 |
 
-## 4. 调色板（Theme.pas · GZPalette）
+### 3.2 浅色
 
-| 名称 | 浅色 | 深色 | 说明 |
-|------|------|------|------|
-| Bg | `#F4F7FB` | `#111827` | 窗体/页面底色 |
-| Surface | `#FFFFFF` | `#1F2937` | 卡片/输入面 |
-| SurfaceAlt | `#EFF3F9` | `#18212F` | 次级面 |
-| Header | `#FFFFFF` | `#18212F` | 页眉 |
-| Border | `#D0D7E2` | `#374151` | 边框 |
-| Text | `#1F2937` | `#F3F4F6` | 正文 |
-| Muted | `#56657A` | `#9CA3AF` | 次要文字 |
-| Accent | `#0F6CBD` | `#38BDF8` | 品牌/强调 |
-| AccentSoft | `#E6F2FB` | `#0C4A6E` | 强调底 |
-| Success | `#15803D` | `#4ADE80` | 成功状态 |
-| Warning | `#B45309` | `#FBBF24` | 警告 |
-| Danger | `#B91C1C` | `#F87171` | 错误 |
-| RowReadyBg / RowReadyText | `#EAF6FF` / `#0B4F6C` | `#123447` / `#E0F2FE` | 就绪行 |
-| RowDimBg / RowDimText | `#F1F5F9` / `#64748B` | `#151E2B` / — | 次要行 |
-| SelectionBg | `#D6EAF8` | — | 选中行 |
-| InputBg | `#FFFFFF` | — | 输入框底 |
-| GridLine | `#E2E8F0` | — | 网格线 |
-| StatusBg / StatusText | `#FFFFFF` / `#334155` | — | 状态栏 |
+| Token | 色值 | 用途 |
+| --- | --- | --- |
+| bg | `#F2F5FA` | 窗口底色 |
+| bg2 | `#FFFFFF` | 左侧导航/顶栏 |
+| surface | `#FFFFFF` | 卡片 |
+| surface2 | `#F4F7FC` | 次级卡片 |
+| inset | `#F7F9FD` | 输入框/日志底 |
+| border | `#D5DEEB` | 描边 |
+| borderSoft | `#E4EAF3` | 分隔线 |
+| text | `#152035` | 主文字 |
+| text2 | `#52627B` | 次级文字 |
+| muted | `#7E8CA2` | 弱说明 |
+| accent | `#2563EB` | 主操作 |
+| accent2 | `#7C5CFC` | 渐变辅助 |
+| success | `#0E9F6E` | 成功 |
+| warning | `#C77A10` | 警告 |
+| danger | `#D8425C` | 失败 |
 
-颜色字面量一律写成 `ZRGB(R, G, B)`（`Theme.pas` 内定义），不要直接用 `RGB()`（FPC 的 `Graphics.RGB` 返回 `TColorRef` 而非 `TColor`，直接赋值会报未定义或类型错误）。
+## 4. 全局骨架
 
-## 5. 交互与反馈
+### 4.1 顶栏
 
-- **主题切换**：右上角按钮或菜单「视图 → 切换浅色 / 深色」，立即重绘主窗体与关于窗口；按钮文字在「深色模式 / 浅色模式」间切换。
-- **探测**：`BtnProbeDemo` 先在临时目录用内置合成器直编 MP4（彩条 + 440Hz），再自动探测；`BtnProbeRun` 探测 `EditProbePath`。轨道表与报告同步刷新。
-- **封装 / 解封装 / 转码**：执行前校验必填项并在状态栏提示；失败时把错误原因写进日志框，不抛出未处理异常。
-- **批量转码队列**：「加入队列」按当前界面参数追加单个任务，「批量添加…」用多选文件对话框一次追加多条（输出名自动加 `_batch_N` 后缀）；「开始队列」在后台线程逐个调用音频转码并刷新进度条、任务状态与日志；「取消队列」只置取消标志，当前任务完成后跳过剩余等待中任务并标记「已取消」；「清空队列」仅在非运行态可用。关闭窗口时会请求取消并等待线程退出。
-- **MCP 服务**：默认值 `127.0.0.1` / `19931` / `mediastudio-demo-token`。启动后按钮变为「停止 MCP 服务」，状态行绿色显示监听地址、请求计数、工具调用计数、错误计数，`TimerPoll` 定时刷新 `LblMcpState` 与请求日志。HTTP 服务运行在独立线程（`TStudioHttpServeThread`），不会阻塞界面；`AcceptIdleTimeout := 200` 保证停止时快速退出。
-- **状态栏**：每次操作后显示一行摘要，如「截图已保存：…」「转码完成：…」。
+- 左：Logo 方块（播放三角图形）+ `Z-MediaStudio` + `v2.0.0 · Z-MediaKit 全能媒体工作台`。
+- 中：当前页面标题与一句话说明。
+- 右：引擎状态胶囊（`Z-MediaKit 原生`）、`MCP 运行中/未启动` 状态胶囊、主题切换按钮。
 
-## 6. 截图与自动化验证接口
+### 4.2 左导航
 
-| 参数 | 作用 |
-|------|------|
-| `--theme=light / dark` | 启动时选定主题 |
-| `--demo-shot=<png> [--shot-tab=0..3]` | 跑演示数据、切页签、截图后退出 |
-| `--about-shot=<png>` | 打开关于窗口并截图后退出 |
-| `--ui-smoke[=<report.txt>]` | 自动化检查 15 项（页签/日志/MCP/主题/批量队列） |
+- 品牌区下方纵向排列 6 个导航项：总览、播放器、转换、流媒体、MCP · Agent、关于。
+- 每项含线性图标（自绘）、标题、右侧小状态点；当前页为蓝紫渐变选中底 + 左侧 3px 指示条。
+- 底部固定引擎信息卡：`Z-MediaKit`、`纯 Pascal · 无 FFmpeg`、版本。
 
-截图实现（`CaptureControlClient`）：先把窗口置顶（`HWND_TOPMOST`），并 `AttachThreadInput` 到当前前台线程后 `SetForegroundWindow`；然后每 100ms 检查一次「本窗口是前台窗口且屏幕中心点落在本窗口内」，最多重试 20 次，确认后才对客户区做屏幕 `BitBlt`。这样即使有其它常驻置顶窗口（聊天客户端、通知等）遮挡，也不会把别的窗口截进来。曾尝试 `PrintWindow` 与 LCL `PaintTo` 离屏渲染，前者对 LCL 窗体返回空白，后者不绘制 `TPageControl` 子页内容，均已弃用。
+### 4.3 右侧检查器
 
-截图模式（`--demo-shot`）下演示数据统一放在相对目录 `zms_shot\`（以进程工作目录为根），因此输入框与日志里只出现 `zms_shot\demo.mp4` 这类相对路径，不会把任何本机盘符或用户目录拍进图里；普通运行（非截图模式）仍写入系统临时目录。`10 张截图（`docs/screenshots/`）：`01_probe_light.png`、`02_mux_demux_light.png`、`03_transcode_audio_light.png`、`04_mcp_agenthub_light.png`、`05_probe_dark.png`、`06_mux_demux_dark.png`、`07_transcode_audio_dark.png`、`08_mcp_agenthub_dark.png`、`09_about_light.png`、`10_about_dark.png`。
+- 每个页面固定显示上下文信息：当前对象/任务摘要、关键指标、操作提示、最近结果。
+- 空状态给出下一步操作与支持格式提示。
+- 任务运行中显示阶段、百分比、输出路径或错误详情。
 
-## 7. 已知限制
+### 4.4 底部任务条与状态栏
 
-- 深色主题下 `TPageControl` 顶部标签条背景与 `TMemo` 右侧/底部滚动条仍显示系统浅色：它们由 Win32 原生控件绘制，LCL 的 `TColor` 无法覆盖；其它区域已全部跟随主题。
-- 单次转码/封装/解封装仍在界面线程同步执行，长任务期间窗口短暂无响应；音频批量队列已放入后台线程，可显示进度并取消。
-- 无键盘快捷键（除菜单助记符 Alt+F/V/H 外）。
+- 任务条：左侧任务标题/阶段，中间进度条，右侧取消/详情；空闲时显示“就绪 · 无运行中任务”。
+- 状态栏：左侧当前提示（含 Toast 停留），右侧 `Z-MediaKit 2.0 · 原生 MCP · MCP: 未启动/端口`。
 
-## 8. 重新构建与回归
+## 5. 页面设计
+
+### 5.1 总览
+
+- 顶部 Hero 卡：标题“全能媒体工作台”，副标题说明转换/播放/推流/智能体；右侧三枚能力标签。
+- 四个快捷操作卡：打开媒体播放、视频转码、音频批量转码、流媒体中心。
+- 中部“原生引擎能力”六卡：视频转码、音频转码、本地播放、流媒体推拉、内置中继、原生 MCP；显示状态与边界。
+- 右侧检查器：引擎信息、当前状态摘要、快捷提示。
+
+### 5.2 播放器
+
+- 中央视频舞台（16:9 inset 卡）：无文件时显示大图标与“打开媒体 / 生成演示样片”；有视频时等比居中绘制当前帧；音频文件显示动态波形条与文件信息。
+- 控制栏：打开、演示片、播放/暂停、停止；进度条（可点击/拖动）；时间 `00:00 / 00:00`；音量滑杆。
+- 右侧检查器：文件路径、容器/视频/音频轨道信息、解码帧数、播放状态、快捷键提示。
+
+### 5.3 转换
+
+- 顶部模式胶囊：视频转码 / 音频转码 / 封装解封装。
+- 视频转码：输入/输出路径 + 浏览；容器胶囊 MP4/MKV；视频编码 H.264/H.265；音频 AAC/MP3/FLAC/Opus/无音频；画质滑杆 18-36；开始按钮。
+- 音频转码：输入/输出路径；编码 MP3/AAC/FLAC/Opus；采样率/声道/码率步进；加入队列、开始队列、取消、清空；队列列表显示索引、文件名、编码、状态、摘要。
+- 封装解封装：双列卡片，左“原始流封装”（视频、音频、输出、格式、FPS、音频编码、开始），右“容器解封装”（输入、视频输出、音频输出、开始）。
+- 右侧检查器：当前模式说明、队列统计（等待/完成/失败）、最近一次结果与输出大小。
+
+### 5.4 流媒体
+
+- 模式胶囊：推流 / 拉流 / 中继服务。
+- 推流：协议 RTMP/RTSP；输入文件 + 浏览；服务器 URL；实时发送开关；开始/取消；结果摘要与日志。
+- 拉流：协议；URL；输出文件；时长上限步进；完成后自动播放开关；开始/取消；结果摘要与日志。
+- 中继服务：协议；监听地址；端口；启动/停止；运行状态、发布者/播放者/包计数与日志。
+- 右侧检查器：模式说明、本地环回示例 URL、当前流状态、诚实边界（拉流先录制再预览）。
+
+### 5.5 MCP · Agent
+
+- 主卡：服务状态、监听地址、端口、Bearer Token、启动/停止按钮、端点 URL 与复制提示。
+- 指标条：工具数、请求数、错误数、运行秒数。
+- 工具清单：双列显示全部 `mediakit_*` 工具及简介。
+- 日志卡：最近请求/工具调用记录。
+- 右侧检查器：Z-AgentHub 接入步骤、配置样例、健康检查地址。
+
+### 5.6 关于
+
+- 品牌 Hero、版本与引擎说明、功能矩阵、开源链接与许可证、界面架构说明、致谢。
+- 不嵌套弹窗；信息在同一页完整呈现。
+
+## 6. 交互与状态
+
+- 左导航/页签/胶囊点击即切换，保持各页输入状态。
+- 输入框采用隐藏 `TEdit` 覆盖：单击进入编辑，Enter/失焦提交；路径旁有“浏览”按钮调用系统文件对话框。
+- 滑杆与进度条支持点击/拖动；步进控件左右按钮点击调整。
+- 任务运行期间，开始按钮变为取消/禁用；底部任务条与检查器同步更新。
+- 播放器由 40ms 计时器驱动 `Update` 并重绘；界面动画 80ms 定时刷新，静止时不重绘高开销内容。
+- Toast 显示 3 秒后自动消失；错误保留在检查器与日志中。
+
+## 7. 视觉验收
+
+- 深浅两套主题分别输出 6 页截图，检查：无截断、无重叠、文字对比度、间距一致、卡片对齐。
+- 关键状态截图：播放器播放中、视频转码完成、音频队列完成、RTMP 服务运行/推流、MCP 运行中。
+- 截图只截应用客户区，禁止包含桌面/鼠标/其他窗口。
+
+## 8. 构建与资源
 
 ```powershell
-# 编译（Release）
-cd <仓库目录>
 pmmake pmmake.pms --build --mode=Release
-
-# 运行回归（建议把 exe 复制到本地盘以避开 UNC 限制）
-New-Item -ItemType Directory -Force <run-dir> | Out-Null
-Copy-Item bin\zmediastudio.exe <run-dir>\zmediastudio.exe -Force
-Set-Location <run-dir>
-.\zmediastudio.exe --ui-smoke=<run-dir>\ui_smoke.txt
-.\zmediastudio.exe --demo-shot=<run-dir>\shots\01_probe_light.png --shot-tab=0 --theme=light
 ```
 
-注意：只修改 `.lfm` 而不改 `.pas` 时，增量构建可能不会重新嵌入窗体资源，需先触碰同名 `.pas` 的修改时间（或清理后重建）再验证截图。
+- 图标/Logo 均为运行时代码绘制，不依赖外部图片资源；安装包附带文档与截图。
+- 文字中不得出现机器相关路径或敏感凭据。
