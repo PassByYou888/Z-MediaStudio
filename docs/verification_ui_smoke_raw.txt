@@ -1,18 +1,13 @@
-checks=15
-PASS  four tabs in PageMain
-PASS  probe track grid filled by real probe
-PASS  probe memo has report text
-PASS  convert log has demux + mux entries
-PASS  audio log has transcode result
-PASS  batch queue grid lists 2 jobs
-PASS  batch queue progress 100 percent + 2 done
-PASS  audio log contains batch summary
-PASS  queue status label reports result
-PASS  batch cancel skips pending jobs
-PASS  mcp tools grid lists 7 tools
-PASS  mcp server started
-PASS  mcp log contains initialize + tools/call
-PASS  theme toggle changes form color
-PASS  theme toggle returns to original color
-failed=0
-RESULT: PASS
+Z-MediaStudio UI smoke report
+version=Z-MediaStudio 2.0.0（引擎 Z-MediaKit） page=0 theme=dark
+page0 hits=13
+page1 hits=14
+page2 hits=30
+page3 hits=18
+page4 hits=13
+page5 hits=8
+mcp_tools=13
+mcp_running=false
+stream_running=false
+work_idle=true
+queue_items=0

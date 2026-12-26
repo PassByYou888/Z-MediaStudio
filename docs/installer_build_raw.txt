@@ -1,19 +1,20 @@
-开始扫描源目录：<repo>\Temp\stage\Z-MediaStudio
+开始扫描源目录：Temp\stage\Z-MediaStudio
 准备打包 [1/5]：docs.OX2 -> docs
 准备打包 [2/5]：integrations.OX2 -> integrations
 准备打包 [3/5]：LICENSES.OX2 -> LICENSES
 准备打包 [4/5]：scripts.OX2 -> scripts
 准备打包 [5/5]：_root.OX2 -> .
 [1/5] 编码：docs.OX2
-完成：docs.OX2（525.00Kb，MD5 c3bb292baac8366286f08607a888464d）
+完成：docs.OX2（4.56M，MD5 7addbceadeb7df96d8927967771854e7）
 [2/5] 编码：integrations.OX2
-完成：integrations.OX2（4.56Kb，MD5 53590262b97d40d67f82be9687b6271a）
+完成：integrations.OX2（4.69Kb，MD5 8b76a1758ccd7bf97ba1227ea3196650）
 [3/5] 编码：LICENSES.OX2
 完成：LICENSES.OX2（44.50Kb，MD5 0d84385df3eea939eef1ed0d10bc02a9）
 [4/5] 编码：scripts.OX2
-完成：scripts.OX2（12.74Kb，MD5 4534b903a0c150b1383f35925050fbe4）
+完成：scripts.OX2（14.72Kb，MD5 4b3fafe4d572c5534d89e14816354a2b）
 [5/5] 编码：_root.OX2
-完成：_root.OX2（14.82M，MD5 be3623c48a5bc219c610df0865b217be）
-打包完成：5 个安装包，44 个文件。
+完成：_root.OX2（14.84M，MD5 de2fcdcc66110544ecacd41274e05079）
+打包完成：5 个安装包，57 个文件。
 Copied installer: zInstaller2LCL.exe
-RESULT: PASS packages=5 files=44
+RESULT: PASS packages=5 files=57
+

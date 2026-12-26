@@ -30,4 +30,4 @@ lazbuild src/zmediastudio.lpi --bm=Release
 - 无外部运行时依赖：不需要 FFmpeg、不需要 .NET、不需要 VC++ 运行库、不需要 Python
 - 可选：Z-AgentHub（Python 3.10+）用于智能体接入；`scripts/test-mcp-agenthub.ps1` 需要 Windows PowerShell 5.1 或 PowerShell 7
 - 磁盘：安装约 20 MB；运行时处理文件的空间由业务文件决定
-- 网络：程序本身不访问外网；仅当你启动 MCP 服务时监听 `127.0.0.1`（默认 19931 / 19921）
+- 网络：程序本身不访问外网；仅当你启动 MCP 服务时监听 `127.0.0.1`（默认 19931）

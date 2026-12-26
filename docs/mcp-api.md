@@ -1,9 +1,9 @@
 # Z-MediaStudio 原生 MCP API 参考
 
-- 服务名：`zmediastudio-mcp` · 标题：`Z-MediaStudio` · 版本：`1.0.0`
+- 服务名：`zmediastudio-mcp` · 标题：`Z-MediaStudio` · 版本：`2.0.0`
 - 协议版本：MCP `2025-06-18`（initialize 时回显该版本）
 - 传输：Streamable HTTP（`POST /mcp`）+ stdio（`--mcp-stdio`）
-- 默认监听：`127.0.0.1:19931`（GUI 第 ④ 页）/ `127.0.0.1:19921`（`--mcp-http`）；可用 `--mcp-host`、`--mcp-port`、`--mcp-token` 修改
+- 默认监听：`127.0.0.1:19931`（GUI MCP 页与 `--mcp-http` 一致）；可用 `--mcp-host`、`--mcp-port`、`--mcp-token` 修改
 - 鉴权：`Authorization: Bearer <token>`，或 `Authorization: <token>` 原始值相等；缺失或错误返回 HTTP 401
 
 ## 1. HTTP 路由
@@ -21,24 +21,24 @@
 ### 1.1 `/health` 响应字段
 
 ```json
-{"ok":true,"service":"zmediastudio-mcp","title":"Z-MediaStudio","version":"1.0.0","transport":"streamable-http","tools":7,"requests":12,"uptime_note":"hosted by Z-MediaStudio LCL app / CLI"}
+{"ok":true,"service":"zmediastudio-mcp","title":"Z-MediaStudio","version":"2.0.0","transport":"streamable-http","tools":13,"requests":12,"uptime_note":"hosted by Z-MediaStudio LCL app / CLI"}
 ```
 
 ### 1.2 状态码细则
 
-- 请求体为空：HTTP 400，body 为 JSON-RPC `-32700`（message「空请求体」）。
-- 请求体非空但不是合法 JSON：HTTP 200，body 为 JSON-RPC `-32700`（Parse error）。
+- 请求体为空：HTTP 400，body 为 JSON-RPC `-32700`（「空请求体」）。
+- 请求体非空但非法 JSON：HTTP 200，body 为 JSON-RPC `-32700`（Parse error）。
 - 404 / 405 返回普通 JSON：`{"ok":false,"error":"not_found","message":"..."}` 或 `method_not_allowed`。
 
 ## 2. JSON-RPC 方法
 
 | 方法 | 说明 | 结果 |
 |------|------|------|
-| `initialize` | 握手 | 协议 / capabilities / serverInfo，见 2.1 |
-| `notifications/*` | 通知 | HTTP 202 空体，无 JSON-RPC 响应 |
+| `initialize` | 握手 | 协议 / capabilities / serverInfo / instructions |
+| `notifications/*` | 通知 | HTTP 202 空体 |
 | `ping` | 探活 | `{}` |
-| `tools/list` | 列出 7 个工具 | `{ tools: [ ... ] }`，见 2.2 |
-| `tools/call` | 调用工具 | 见 2.3（content/isError 等） |
+| `tools/list` | 列出 13 个工具 | `{ tools: [ ... ] }` |
+| `tools/call` | 调用工具 | 见 2.3 |
 | `resources/list` | 空列表 | `{ resources: [] }` |
 | `prompts/list` | 空列表 | `{ prompts: [] }` |
 | `logging/setLevel` | 接受并忽略 | `{}` |
@@ -46,7 +46,7 @@
 ### 2.1 `initialize` 结果
 
 ```json
-{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"zmediastudio-mcp","title":"Z-MediaStudio","version":"1.0.0"}}
+{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"zmediastudio-mcp","title":"Z-MediaStudio","version":"2.0.0"}}
 ```
 
 ### 2.2 `tools/list` 结果
@@ -59,116 +59,103 @@
 {"content":[{"type":"text","text":"<结果文本>"}],"isError":false,"structuredContent":{"ok":true,"tool":"<工具名>","summary":"<摘要>"}}
 ```
 
-`mediakit_ping` 的 `structuredContent` 额外带 `tools: 7`。
+`mediakit_ping` 的 `structuredContent` 额外带 `tools: 13`。
 
-错误码：`-32700` 解析失败 / 空请求体；`-32601` 方法不存在；`-32602` 参数错误（如 `tools/call` 缺 name）；未知工具返回正常结果但 `isError: true`。
+错误码：`-32700` 解析失败；`-32601` 方法不存在；`-32602` 参数错误；未知工具返回正常结果但 `isError: true`。
 
-## 3. 工具一览（7 个）
+## 3. 工具一览（13 个）
 
-| 工具 | 标题 | 参数（必填加 *） |
-|------|------|------------------|
-| `mediakit_ping` | 服务探活 | 无 |
-| `mediakit_probe` | 媒体探测 | `path`* |
-| `mediakit_format_center` | 格式与能力矩阵 | `filter`（可选） |
-| `mediakit_mux_raw` | 裸流封装 | `output_path`*、`video_path`、`audio_path` 等 |
-| `mediakit_demux` | 容器解封装 | `input_path`*、`video_output`、`audio_output` |
-| `mediakit_transcode_audio` | 音频转码 | `input_path`*、`output_path`*、`codec`* 等 |
-| `mediakit_generate_demo` | 生成演示素材 | `output_path`*、`format`、`video_codec` 等 |
+| 工具 | 作用 | 必填参数 |
+|------|------|----------|
+| `mediakit_ping` | 服务探活与版本 | 无 |
+| `mediakit_probe` | 媒体探测与轨道解析 | `path` |
+| `mediakit_format_center` | 格式与能力矩阵 | 无 |
+| `mediakit_mux_raw` | 裸流封装进容器 | `output_path` |
+| `mediakit_demux` | 容器解封装为裸流 | `input_path` |
+| `mediakit_transcode_audio` | 音频转码 | `input_path` `output_path` `codec` |
+| `mediakit_generate_demo` | 合成演示样片 | `output_path` |
+| `mediakit_transcode_video` | 视频转码 H.264/H.265 | `input_path` `output_path` |
+| `mediakit_play_open` | 共享播放器打开文件 | `path` |
+| `mediakit_play_control` | 播放控制与状态 | `action` |
+| `mediakit_stream_push` | RTMP/RTSP 推流 | `url` `input_path` |
+| `mediakit_stream_pull` | 拉流录制落盘 | `url` `output_path` |
+| `mediakit_stream_server` | 内置中继启停/状态 | `action` |
 
-参数枚举与默认值（以 `inputSchema` 为准）：
+### 3.1 基础工具参数
 
-- `mediakit_format_center.filter`：可选关键字，如 `mp4` / `aac` / `opus`，省略返回全部 11 个档案。
-- `mediakit_mux_raw`：`video_path` 与 `audio_path` 至少给一项；`format` 取 `mp4` / `mkv` / `flac`（默认 `mp4`）；`fps_num`=30、`fps_den`=1；`audio_codec` 取 `auto` / `mp3` / `aac` / `flac` / `opus`（默认 `auto`）。
-- `mediakit_demux`：`video_output` 与 `audio_output` 至少给一项。
-- `mediakit_transcode_audio`：`codec` 取 `mp3` / `aac` / `flac` / `opus`；`container` 取 `auto` / `mp4` / `mkv` / `flac`（`auto`：FLAC→flac、Opus→mkv、其余→mp4）；`sample_rate`、`channels`、`bitrate_kbps` 省略或 0 表示保持源/默认。
-- `mediakit_generate_demo`：`format` 取 `mp4` / `mkv` / `flac`（默认 `mp4`）；`video_codec` 取 `h264` / `h265` / `none`（默认 `h264`）；`audio_codec` 取 `mp3` / `aac` / `flac` / `opus` / `none`（默认 `aac`）；`width`=160、`height`=120、`frames`=30、`fps`=30、`qparam`=28。
+- `mediakit_probe.path`：本地文件绝对路径。
+- `mediakit_format_center.filter`：可选关键字，如 `mp4` / `aac` / `opus`。
+- `mediakit_mux_raw`：`video_path` 与 `audio_path` 至少一项；`format` 取 `mp4` / `mkv` / `flac`（默认 `mp4`）；`fps_num`=30、`fps_den`=1；`audio_codec` 取 `auto` / `mp3` / `aac` / `flac` / `opus`。
+- `mediakit_demux`：`video_output` 与 `audio_output` 至少一项。
+- `mediakit_transcode_audio`：`codec` 取 `mp3` / `aac` / `flac` / `opus`；`container` 取 `auto` / `mp4` / `mkv` / `flac`；`sample_rate`、`channels`、`bitrate_kbps` 省略或 0 保持源/默认。
+- `mediakit_generate_demo`：`format` 取 `mp4` / `mkv` / `flac`；`video_codec` 取 `h264` / `h265` / `none`；`audio_codec` 取 `mp3` / `aac` / `flac` / `opus` / `none`；`width`=160、`height`=120、`frames`=30、`fps`=30、`qparam`=28。
 
-注意参数名是 `video_codec` / `audio_codec`（不是 vcodec / acodec）；生成纯 FLAC 音频样片：`format="flac"`、`video_codec="none"`、`audio_codec="flac"`。Opus 固定 48000 Hz；声道最多 2；FLAC 容器只接受 FLAC 编码。
+### 3.2 视频转码 `mediakit_transcode_video`
 
-### 3.1 `mediakit_ping`
+- `input_path`*、`output_path`*：输入支持 MP4/MKV 的 H.264/H.265 视频轨；输出 MP4 或 MKV。
+- `format`：`mp4` / `mkv`，省略按输出扩展名推断。
+- `video_codec`：`h264` / `h265`，默认 `h264`。
+- `audio_codec`：`aac` / `mp3` / `flac` / `opus` / `none`，默认 `aac`；`none` 丢弃音频。
+- `quality`：QParam 10-40，越小越清晰，默认 24。
+- `bitrate_kbps`：音频码率，默认 128。
+- 约束：MP4 输出不接受 FLAC/Opus 音轨，请改用 MKV；解码时长上限 600 秒。
+
+### 3.3 共享播放器 `mediakit_play_open` / `mediakit_play_control`
+
+- `mediakit_play_open`：`path`*、`autoplay`（默认 false）。与桌面播放器同一实例，打开后预解码并返回轨道、帧数、时长。
+- `mediakit_play_control`：`action`* 取 `play` / `pause` / `stop` / `seek` / `volume` / `status`；`seconds` 用于 seek；`volume` 取 0-1。
+- 共享状态：智能体打开后，人类切到播放器页可直接继续播放/暂停/跳转。
+
+### 3.4 流媒体 `mediakit_stream_push` / `pull` / `server`
+
+- `mediakit_stream_push`：`url`*、`input_path`*；`protocol` 取 `rtmp` / `rtsp`（默认 `rtmp`）；`realtime`（默认 true）；`timeout_ms`（默认 15000）。使用原生推流客户端，无外部进程。
+- `mediakit_stream_pull`：`url`*、`output_path`*；`protocol` 取 `rtmp` / `rtsp`；`duration_seconds` 默认 8；`timeout_ms` 默认 5000。先写入 MP4/MKV，再可在播放器预览。
+- `mediakit_stream_server`：`action`* 取 `start` / `stop` / `status`；`protocol` 取 `rtmp` / `rtsp`；`host` 默认 `127.0.0.1`；`port` 默认 RTMP 1935 / RTSP 8554。与 UI 共享同一个中继实例。
+
+## 4. 调用示例
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mediakit_ping","arguments":{}}}
 ```
 
-返回文本示例：`Z-MediaStudio MCP 在线 · 引擎 Z-MediaKit · 版本 1.0.0 · 工具 7 个`；`structuredContent` 含 `tools: 7`。
-
-### 3.2 `mediakit_probe`
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mediakit_transcode_video","arguments":{"input_path":"<媒体目录>\\demo.mp4","output_path":"<媒体目录>\\out.mkv","format":"mkv","video_codec":"h265","audio_codec":"opus","quality":24,"bitrate_kbps":128}}}
+```
 
 ```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mediakit_probe","arguments":{"path":"demo.mp4"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mediakit_play_open","arguments":{"path":"<媒体目录>\\out.mkv","autoplay":true}}}
 ```
-
-返回格式识别结果、容器描述与各轨道（类型 / 编码 / 分辨率 / 采样率 / 声道 / 样本数 / 时长），编码名形如 `H.264 / AVC`、`AAC`。
-
-### 3.3 `mediakit_format_center`
 
 ```json
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mediakit_format_center","arguments":{"filter":"flac"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mediakit_stream_server","arguments":{"action":"start","protocol":"rtmp","host":"127.0.0.1","port":1935}}}
 ```
-
-返回 Z-MediaKit FormatCenter 的 11 个格式档案与能力矩阵（可按关键字过滤）。
-
-### 3.4 `mediakit_mux_raw`
 
 ```json
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mediakit_mux_raw","arguments":{"video_path":"v.h264","audio_path":"a.aac","output_path":"out.mp4","format":"mp4","fps_num":30,"fps_den":1,"audio_codec":"auto"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mediakit_stream_push","arguments":{"url":"rtmp://127.0.0.1:1935/live/demo","input_path":"<媒体目录>\\demo.mp4","realtime":false}}}
 ```
 
-### 3.5 `mediakit_demux`
+## 5. Z-AgentHub 接入
 
-```json
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mediakit_demux","arguments":{"input_path":"demo.mp4","video_output":"v.h264","audio_output":"a.raw"}}}
-```
-
-### 3.6 `mediakit_transcode_audio`
-
-```json
-{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mediakit_transcode_audio","arguments":{"input_path":"tone.flac","output_path":"tone_mp3.mp4","codec":"mp3","container":"auto","sample_rate":44100,"channels":2,"bitrate_kbps":192}}}
-```
-
-### 3.7 `mediakit_generate_demo`
-
-```json
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mediakit_generate_demo","arguments":{"output_path":"demo.mp4","format":"mp4","video_codec":"h264","audio_codec":"aac","width":160,"height":120,"frames":30,"fps":30,"qparam":28}}}
-```
-
-## 4. 最小调用序列
-
-```powershell
-$h = @{ Authorization = 'Bearer mediastudio-demo-token' }
-$u = 'http://127.0.0.1:19931/mcp'
-Invoke-RestMethod -Method Post -Uri $u -Headers $h -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}'
-Invoke-RestMethod -Method Post -Uri $u -Headers $h -ContentType 'application/json' -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-Invoke-RestMethod -Method Post -Uri $u -Headers $h -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-Invoke-RestMethod -Method Post -Uri $u -Headers $h -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mediakit_ping","arguments":{}}}'
-```
-
-## 5. stdio 传输
-
-`zmediastudio.exe --mcp-stdio`：从标准输入逐行读取 JSON-RPC（每行一条），向标准输出逐行写 JSON 响应；通知不输出；“initialize + tools/list + tools/call” 三行输入即得到三行响应。标准输入首行若带 UTF-8 BOM（PowerShell 5.1 管道）会被自动剥离；日志一律走标准错误，不会污染响应流。
-
-## 6. 接入 Z-AgentHub
+在 Hub 配置的 `sources.mcp_servers` 中加入：
 
 ```json
 {
-  "sources": {
-    "mcp_servers": [
-      {
-        "id": "zmediastudio",
-        "name": "Z-MediaStudio",
-        "language": "pascal",
-        "transport": "http",
-        "url": "http://127.0.0.1:19921/mcp",
-        "headers": { "Authorization": "Bearer mediastudio-demo-token" },
-        "risk": "write",
-        "timeout_s": 90
-      }
-    ]
-  }
+  "id": "zmediastudio",
+  "name": "Z-MediaStudio",
+  "language": "pascal",
+  "transport": "http",
+  "url": "http://127.0.0.1:19931/mcp",
+  "headers": { "Authorization": "Bearer <token>" },
+  "risk": "write",
+  "timeout_s": 90
 }
 ```
 
-- Hub 注册的工具名为 `mcp__zmediastudio__mediakit_*`（共 7 个），可在 `GET /api/tools` 查看；经 Hub `/mcp` 调用与直连效果一致。
-- `risk=write` 时 Hub 默认拒绝工作区外写入/探测，需把输出放在 Hub 工作区内，或在 Hub 配置显式打开 `security.allow_outside_workspace`。
-- 完整配置示例：`integrations/z-agenthub/z_agenthub.zmediastudio.json`；自动验证：`scripts/test-mcp-agenthub.ps1`。
+Hub 会把工具注册为 `mcp__zmediastudio__mediakit_*`。`risk=write` 时 Hub 默认限制输出在工作区内；视频转码、批量音频、演示片生成属于较长任务，建议 `timeout_s >= 90`。现成配置与说明见 `integrations/z-agenthub/`。
+
+## 6. 说明与边界
+
+- 所有路径均为本机绝对路径；工具会写文件，请仅在可信本机使用并妥善保管 Token。
+- MCP 与 UI、CLI 共享 Core、共享播放器、共享中继实例，状态互通。
+- 不提供公网 TLS、多租户或远程身份认证；默认只绑定 `127.0.0.1`。
+- stdio 模式每行一条 JSON-RPC，响应写入 stdout，日志写入 stderr。

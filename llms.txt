@@ -1,33 +1,43 @@
 # Z-MediaStudio
 
-> Z-MediaStudio is the desktop-tool extension of the pure-Pascal multimedia engine Z-MediaKit (https://github.com/PassByYou888/Z-MediaKit). One functional entity (engine), two interfaces: an LCL desktop UI for humans and a native MCP server (MCP 2025-06-18, Streamable HTTP + stdio) for agents, directly registrable in Z-AgentHub.
+> Z-MediaStudio 2.0 is the all-in-one desktop workbench built on the pure-Pascal multimedia engine Z-MediaKit (https://github.com/PassByYou888/Z-MediaKit). One functional entity (native engine), two interfaces: a rendered LCL+GDI+ desktop UI for humans and a built-in native MCP server (MCP 2025-06-18, Streamable HTTP + stdio, 13 tools) for agents, directly registrable in Z-AgentHub. No FFmpeg, no external media processes.
 
 ## What it does
 
-- Media probe: format sniffing (extension + magic) and MP4/MKV/FLAC track parsing (codec, resolution, sample rate, channels, duration)
-- Raw-stream mux: H.264/H.265 Annex-B video + raw audio (MP3/AAC ADTS/FLAC/Opus, auto-detect) -> MP4 / MKV / FLAC
+- Media probe: format sniffing and MP4/MKV/FLAC track parsing (codecs, resolution, sample rate, channels, duration)
+- Raw-stream mux: H.264/H.265 Annex-B video + raw audio -> MP4 / MKV / FLAC
 - Container demux: MP4/MKV/FLAC -> Annex-B video + raw audio
-- Audio transcode: WAV/MP3/AAC ADTS/FLAC/Opus/MP4/MKV audio track -> MP3 / AAC / FLAC / Opus (Opus fixed 48000 Hz, max 2 channels); v1.1 adds a desktop batch queue (add/multi-add, progress bar, cancel, per-job status/log)
-- Demo generation: synthesized color bars + 440 Hz tone encoded through TContainerEncoder
-- Format center: 11 format profiles and capability matrix
+- Audio transcode: WAV/MP3/AAC ADTS/FLAC/Opus/MP4/MKV audio -> MP3 / AAC / FLAC / Opus; desktop batch queue with progress and cancel
+- Video transcode: H.264/H.265 + AAC/MP3/FLAC/Opus/none -> MP4 / MKV; QParam quality 10-40; MP4 rejects FLAC/Opus audio
+- Local playback: shared native player for video and audio, open/play/pause/stop/seek/volume/status, inspector tracks
+- Streaming: RTMP/RTSP push (realtime/uncapped), pull-and-record to container, in-process RTMP/RTSP relay server
+- Demo generation: synthesized color bars + 440 Hz tone; format center: 11 profiles
 
 ## Interfaces
 
-- GUI (Windows x64, LCL, .lfm+.pas): 4 tabs — 1 Media Probe, 2 Mux & Demux, 3 Audio Transcode (single + batch queue with progress/cancel), 4 MCP API & Z-AgentHub; light/dark themes; About dialog
+- GUI (Windows x64, LCL host .lfm+.pas + GDI+ rendered shell): 6 pages — Overview, Player, Convert (Video / Audio batch / Mux-Demux), Stream (Push / Pull / Relay), MCP · Agent, About; light and dark themes; right inspector, bottom task bar, status bar
 - Capability page: https://zpascal.net/capability/z-mediastudio.html | Project page: https://zpascal.net/project.html?id=z-mediastudio
-- CLI: zmediastudio.exe --help (--smoke, --probe, --format-center, --mux, --demux, --transcode, --gen-demo, --mcp-http, --mcp-stdio)
-- MCP: POST /mcp, GET /health, OPTIONS 204; Bearer token; serverName zmediastudio-mcp; 7 tools:
-  mediakit_ping, mediakit_probe, mediakit_format_center, mediakit_mux_raw, mediakit_demux, mediakit_transcode_audio, mediakit_generate_demo
-- Z-AgentHub: add sources.mcp_servers entry {id: zmediastudio, transport: http, url: http://127.0.0.1:19921/mcp, headers: {Authorization: Bearer mediastudio-demo-token}, risk: write}; tools appear as mcp__zmediastudio__mediakit_*
+- CLI: zmediastudio.exe --help (--smoke, --probe, --format-center, --mux, --demux, --transcode, --transcode-video, --play-info, --stream-push, --stream-pull, --gen-demo, --mcp-http, --mcp-stdio, --ui-smoke, --demo-shot)
+- MCP: POST /mcp, GET /health, OPTIONS 204; Bearer token; default http://127.0.0.1:19931/mcp; serverName zmediastudio-mcp; version 2.0.0; 13 tools:
+  mediakit_ping, mediakit_probe, mediakit_format_center, mediakit_mux_raw, mediakit_demux, mediakit_transcode_audio, mediakit_generate_demo, mediakit_transcode_video, mediakit_play_open, mediakit_play_control, mediakit_stream_push, mediakit_stream_pull, mediakit_stream_server
+- Z-AgentHub: add sources.mcp_servers entry {id: zmediastudio, transport: http, url: http://127.0.0.1:19931/mcp, headers: {Authorization: Bearer <token>}, risk: write, timeout_s: 90}; tools appear as mcp__zmediastudio__mediakit_* (config template in integrations/z-agenthub/)
+- MCP and UI share Core, the player session, and the relay server instance.
 
 ## Build / verify
 
 - Build: pmmake.exe pmmake.pms --build --mode=Release -> bin\zmediastudio.exe (Lazarus 4.8, FPC 3.2.2)
-- Verification: --smoke 21/21 PASS; --ui-smoke 15/15 PASS; scripts/test-mcp-agenthub.ps1 23/23 PASS; scripts/demo-agent-call.ps1 real-agent demo succeeded (2 mediakit_* tool calls, see docs/agent_demo.md)
-- Version: 1.1.0
-- Screenshots: docs/screenshots/01..10_*.png (light/dark, 4 pages + About)
+- Verification v2.0.0: --smoke 32/32 PASS; --ui-smoke six pages PASS, mcp_tools=13; 18 render-surface screenshots (dark/light) in docs/screenshots/
+- Installer: dist/Z-MediaStudio-Setup-2.0.0-win64.zip (ZInstaller2.0), plus portable zmediastudio.exe
+- Version: 2.0.0
+- Screenshots: docs/screenshots/01..18 (dark/light, six pages and demo flows)
+
+## Limits
+
+- Win64 only. Video transcode decode track capped at 600 s; audio max 2 channels.
+- Playback is container-timeline based; pull records to a container before preview.
+- MCP and relay default to loopback/LAN without TLS or public auth.
 
 ## License
 
 GPL-3.0-or-later (inherits Z-MediaKit). Third-party notices: THIRD_PARTY_NOTICES.md, LICENSES/.
-No FFmpeg, no telemetry, no network access except local loopback MCP listener.
+No FFmpeg, no telemetry, no network access except local MCP / relay listeners.

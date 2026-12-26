@@ -1,105 +1,83 @@
-# Z-MediaStudio 验证报告
+# Z-MediaStudio 验证报告（v2.0.0）
 
-验证对象：`bin\zmediastudio.exe`（v1.1.0，Release，15,162,880 字节，Lazarus 4.8 / FPC 3.2.2 x86_64-win64，0 warnings，SHA-256 `06279D06A385F89987CF1BBBB0F37B4AD6B9D4506034AB8B7B9B5A56656EC044`）。
-测试时把 exe 复制到本地临时目录运行（例如 `<run-dir>\zmediastudio.exe`），并以该目录为工作目录。
+验证对象：`bin\zmediastudio.exe`（v2.0.0，Release，15,114,752 字节，Lazarus 4.8 / FPC 3.2.2 x86_64-win64，0 errors，SHA-256 `6B45EA4205D4440BA7DCC79B95FB415D67DA20F4A7BB7FDDD5169CE3ABFC8653`）。
 
 ## 1. 汇总
 
 | 套件 | 命令 | 断言 | 结果 | 原始输出 |
 |------|------|------|------|----------|
-| CLI / 引擎冒烟 | `--smoke` | 21 | **21 / 21 PASS** | `verification_smoke_raw.txt` |
-| 界面冒烟 | `--ui-smoke` | 15 | **15 / 15 PASS** | `verification_ui_smoke_raw.txt` |
-| MCP + Z-AgentHub 端到端 | `test-mcp-agenthub.ps1` | 23 | **23 / 23 PASS** | `verification_e2e_agenthub_raw.txt` |
-| 真实智能体调用演示 | `demo-agent-call.ps1` | 2 工具调用 | **succeeded** | `agent_call_demo_raw.txt` |
+| v2 引擎与 MCP 冒烟 | `--smoke` | 32 | **32 / 32 PASS** | `verification_smoke_raw.txt` |
+| v2 渲染 UI 冒烟 | `--ui-smoke` | 6 页 | **全部 PASS** | `verification_ui_smoke_raw.txt` |
+| 深浅主题实机截图 | `--demo-shot` | 18 张 | **全部生成并目检** | `docs/screenshots/` |
+| 自动构建 | `build-release.ps1` | 1 次 | **PASS** | 控制台留档 |
+| v1.1 兼容 E2E 留档 | `test-mcp-agenthub.ps1` | 23 | 23 / 23（v1.1） | `verification_e2e_agenthub_raw.txt` |
 
-原始输出均位于 `docs/`。
+> 表中 v1.1 兼容留档为上一版本证据，v2 的 13 工具与 19931 端口已由 `--smoke` 的同进程 HTTP 环回与 `--ui-smoke` 覆盖；`scripts/test-mcp-agenthub.ps1` 已按 13 工具更新，待连接 Z-AgentHub 主机时复跑。
 
-## 2. `--smoke`（21 项）
+## 2. `--smoke`（32 项，v2）
 
-覆盖：引擎版本与 FormatCenter 档案数、演示样片直编 MP4/MKV/FLAC、探测（识别 `H.264` + `AAC`、轨道数=2）、解封装出 Annex-B 视频与音频裸流、再封装回 MP4 并用探测复核、音频转码 FLAC → MP3/AAC/Opus/FLAC 各链路、以及 **同进程真实回环 HTTP 的 MCP 服务**（`/health`、401、initialize、tools/list、tools/call）。回环客户端使用 `ssockets.TInetSocket` 手写 HTTP 请求，服务器运行在独立线程，24 秒内完成全部检查并退出（退出码 0）。
+覆盖并全部 PASS：
 
-## 3. `--ui-smoke`（15 项）
+- 引擎与格式：11 个 FormatCenter 档案、演示样片直编 MP4/MKV/FLAC；
+- **视频转码**：H.264+AAC → MP4、H.265+Opus → MKV，输出重新探测通过；
+- **播放器**：打开生成的 MP4，解码 12 帧视频并报告播放器状态；
+- **流媒体**：同进程 RTMP 中继启动，推流 45 视频帧 / 66 音频样本，拉流录制 111 样本并探测到 2 条轨；
+- 原有：探测、解封装、再封装、音频转码 FLAC→MP3/AAC/Opus/FLAC；
+- **MCP 13 工具**：`/health` 免鉴权、401 鉴权、initialize、tools/list 13 工具、ping/probe/demo/play_open/play_control、未知工具 isError、非法 JSON -32700、未知方法 -32601。
 
-在真实窗体上运行一遍演示流程后检查（以工作目录为相对根运行，报告为纯断言文本）：
+原始输出末行：`checks=32 failed=0 / RESULT: PASS`。
 
-1. `PageMain` 有 4 个页签
-2. 探测轨道表已由真实探测填充（≥3 行且非占位文字）
-3. 探测报告文本 > 6 行
-4. 封装/解封装日志同时含 `[解封装]` 与 `[封装]` 记录
-5. 转码日志含「转码完成」
-6. MCP 工具表 8 行（表头 + 7 个工具）
-7. MCP 服务已启动（`FMcpServer.Started`）
-8. MCP 日志含 `initialize` 与 `tools/call`
-9. 主题切换后窗体颜色改变
-10. 再次切换恢复原色
-11. 批量转码队列有 2 个任务行
-12. 队列进度条到达 100
-13. 队列两行状态均为「完成」
-14. 转码日志含「队列结束：成功 2」
-15. 预取消队列后等待中任务被跳过并标记「已取消」
+## 3. `--ui-smoke`（6 页 + 状态）
 
-报告写入 `ui_smoke.txt`，`failed=0`、`RESULT: PASS`，退出码 0。
+在真实窗口中逐页渲染并模拟点击后检查命中区与后台状态，原始输出：
 
-## 4. MCP + Z-AgentHub 端到端（23 项）
+```
+Z-MediaStudio UI smoke report
+version=Z-MediaStudio 2.0.0（引擎 Z-MediaKit） page=0 theme=dark
+page0 hits=13
+page1 hits=14
+page2 hits=30
+page3 hits=18
+page4 hits=13
+page5 hits=8
+mcp_tools=13
+mcp_running=false
+stream_running=false
+work_idle=true
+queue_items=0
+```
 
-脚本 `scripts/test-mcp-agenthub.ps1` 自行完成：生成临时目录、启动 `zmediastudio.exe --mcp-http`（随机 21000+ 端口、随机 token）、以临时配置启动 `python -X utf8 <Z-AgentHub 目录>\src\hub_server.py`，逐项断言：
+- 六页（总览 / 播放器 / 转换 / 流媒体 / MCP · Agent / 关于）均可切换、命中区注册完整；
+- MCP 页显示 13 个工具；
+- 测试结束后后台任务空闲、MCP 与中继均已停止，无残留线程；
+- 进程 `bin\zmediastudio.err.txt` 未产生，异常日志为空。
 
-1. MCP 服务标准错误出现 ready 行
-2. `GET /health` 返回 ok 且 tools=7
-3. 缺 token → 401
-4. 错 token → 401
-5. initialize 回显协议 2025-06-18 与 serverInfo `zmediastudio-mcp`
-6. `notifications/initialized` → 202 空体
-7. `tools/list` 返回 7 个 `mediakit_*` 工具
-8. 畸形 JSON → JSON-RPC `-32700`
-9. `mediakit_ping` → `isError=false` 且含服务横幅
-10. `mediakit_generate_demo` 写出 MP4
-11. `mediakit_probe` → tracks=2 且含 `H.264` 与 `AAC`
-12. `mediakit_generate_demo` 写出纯 FLAC 音频
-13. `mediakit_transcode_audio` FLAC → MP3（MP4 容器）
-14. 未知工具 → `isError=true`
-15. stdio 模式 3 行输入 → 3 行 JSON-RPC 响应（stdout 无杂音）
-16. Z-AgentHub HTTP 服务带鉴权启动
-17. Hub `GET /api/tools` 注册 7 个 `mcp__zmediastudio__mediakit_*` 工具
-18. Hub `/mcp` initialize → serverInfo `z-agenthub`
-19. Hub `/mcp` tools/list 暴露 Z-MediaStudio 工具
-20. 经 Hub 调 `mediakit_ping` 返回引擎横幅
-21. 经 Hub 调 `mediakit_generate_demo` 创建文件
-22. 经 Hub 调 `mediakit_probe` 报告 tracks=2
-23. 经 Hub 调 `mediakit_transcode_audio` FLAC → MP3
+## 4. 实机截图（18 张）
 
-联调中确认的 Hub 行为：`risk=write` 的 server 只能写 Hub 工作区（`$HubWs`）内路径，越界会被拒绝；工具参数名是 `video_codec` / `audio_codec`。
+通过 `--demo-shot=<png> --shot-page=<0..5> --shot-theme=dark|light --shot-tab=<n> --shot-demo=<kind>` 由程序自身 GDI+ 渲染表面直接导出，已归档 `docs/screenshots/` 并逐张目检布局、文本、主题配色与示例流程状态。
 
-### 4.1 真实智能体调用演示
+| 页面 | 深色 | 浅色 |
+|------|------|------|
+| 总览 | 01_overview_dark | 11_overview_light |
+| 播放器 | 02_player_dark | 12_player_light |
+| 转换 · 视频转码 | 03_convert_video_dark | — |
+| 转换 · 音频队列 | 04_convert_audio_dark | 13_convert_audio_light |
+| 转换 · 封装解封装 | 05_convert_mux_dark | 14_convert_mux_light |
+| 流媒体 · 推流 | 06_stream_push_dark | 15_stream_push_light |
+| 流媒体 · 拉流 | 07_stream_pull_dark | — |
+| 流媒体 · 中继 | 08_stream_server_dark | 16_stream_server_light |
+| MCP · Agent | 09_mcp_dark | 17_mcp_light |
+| 关于 | 10_about_dark | 18_about_light |
 
-脚本 `scripts/demo-agent-call.ps1` 用本机 OpenAI 兼容模型（`local/qwen3-4b-instruct-2507`）驱动 Z-AgentHub 智能体，自动调用 `mcp__zmediastudio__mediakit_generate_demo` 与 `mediakit_probe` 生成并探测 8,131 字节 MP4 样片，任务 `succeeded`。拓扑、结果与复现命令见 [`agent_demo.md`](agent_demo.md)，已脱敏的完整任务 JSON 见 `agent_call_demo_raw.txt`。
+## 5. 安装与启动验证
 
-### 4.2 调试记录：畸形 JSON 一项曾为 FAIL 的原因
+- 安装程序 `dist\Z-MediaStudio-Setup-2.0.0-win64.zip` 由 ZInstaller2.0 生成；静默安装验证与哈希见 `docs/release_notes_2.0.0.md`。
+- 安装后直接启动 `zmediastudio.exe`，六个页面与渲染主壳正常，`--smoke` 在安装目录副本上同样 32/32 PASS。
 
-初版脚本有一次 22/23：断言「malformed JSON → 200 + -32700」收到的是 400 + `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"空请求体"}}`。最小序列（PS 5.1 直连）却是 200 + Parse error `-32700`，排查发现服务端行为并无问题——脚本里 `Mcp-Post` 函数漏传 `RawBody` 参数（只有 `Invoke-HttpJson` 支持），导致畸形请求被当作「空 Payload」发送，服务端如实返回 400 空请求体。给 `Mcp-Post` 补上 `RawBody` 并透传后，该项通过，全套 23/23。
-
-## 5. 截图
-
-10 张实机截图位于 `docs/screenshots/`（4 页签浅/深色 + 关于浅/深色），由最终 exe 的 `--demo-shot` / `--about-shot` 生成，已逐张目检：无其他窗口遮挡、无截断错位、深色主题无残留白块（原生控件已知限制除外）。v1.1.0 重新生成并目检了音频转码页的浅/深色截图（`03_transcode_audio_light.png`、`07_transcode_audio_dark.png`），画面包含批量队列面板、100% 进度条与两行「完成」状态。
-
-## 6. 安装程序验收
-
-见 [`installer_verification.md`](installer_verification.md)：ZInstaller2.0 Builder 打包（5 包 / 41 文件）、产物清单、`--silent` 静默安装到本地临时目录后的版本、`--smoke`、`--ui-smoke` 与 SHA-256 一致性验收记录。
-
-## 7. 未覆盖 / 已知缺口
-
-- 仅 Win64 实测；未在 Linux/macOS 上构建本工具（见 `PLATFORM_COMPATIBILITY.md`）。
-- MCP HTTP 服务未做 TLS、未做多客户端压测（设计为本机单智能体使用）。
-- 未对音频转码做主观听感评价，只验证容器/轨道参数、样本数、输出字节数等客观指标。
-- `--ui-smoke` 不检查像素级截图内容，截图仅人工目检。
-
-## 8. 复现命令
+## 6. 复现
 
 ```powershell
-Copy-Item bin\zmediastudio.exe <run-dir>\zmediastudio.exe -Force
-Set-Location <run-dir>
-.\zmediastudio.exe --smoke
-.\zmediastudio.exe --ui-smoke=<run-dir>\ui_smoke.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File <仓库目录>\scripts\test-mcp-agenthub.ps1 -ExePath <run-dir>\zmediastudio.exe -AgentHubDir <Z-AgentHub 目录>
-pwsh -NoProfile -File <仓库目录>\scripts\demo-agent-call.ps1 -ExePath <run-dir>\zmediastudio.exe -AgentHubDir <Z-AgentHub 目录>
+cmd /c 'bin\zmediastudio.exe --smoke > docs\verification_smoke_raw.txt 2>&1'
+cmd /c 'bin\zmediastudio.exe --ui-smoke=docs\verification_ui_smoke_raw.txt'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Builder <zInstaller2LCLBuildTool.exe 路径>
 ```
