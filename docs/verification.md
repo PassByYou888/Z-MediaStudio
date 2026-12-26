@@ -10,9 +10,9 @@
 | v2 渲染 UI 冒烟 | `--ui-smoke` | 6 页 | **全部 PASS** | `verification_ui_smoke_raw.txt` |
 | 深浅主题实机截图 | `--demo-shot` | 18 张 | **全部生成并目检** | `docs/screenshots/` |
 | 自动构建 | `build-release.ps1` | 1 次 | **PASS** | 控制台留档 |
-| v1.1 兼容 E2E 留档 | `test-mcp-agenthub.ps1` | 23 | 23 / 23（v1.1） | `verification_e2e_agenthub_raw.txt` |
+| v2 MCP + Z-AgentHub E2E | `test-mcp-agenthub.ps1` | 23 | **23 / 23 PASS** | `verification_e2e_agenthub_raw.txt` |
 
-> 表中 v1.1 兼容留档为上一版本证据，v2 的 13 工具与 19931 端口已由 `--smoke` 的同进程 HTTP 环回与 `--ui-smoke` 覆盖；`scripts/test-mcp-agenthub.ps1` 已按 13 工具更新，待连接 Z-AgentHub 主机时复跑。
+> v1.1 历史留档见 `verification_e2e_agenthub_v1.1_raw.txt`；v2 端到端包含 13 工具注册、stdio、Hub `/mcp` 代理调用、`generate_demo`、`probe`、`transcode_audio` 全链路。
 
 ## 2. `--smoke`（32 项，v2）
 
@@ -69,12 +69,16 @@ queue_items=0
 | MCP · Agent | 09_mcp_dark | 17_mcp_light |
 | 关于 | 10_about_dark | 18_about_light |
 
-## 5. 安装与启动验证
+## 5. v2 MCP + Z-AgentHub 端到端（23 项）
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-mcp-agenthub.ps1 -ExePath bin\zmediastudio.exe -AgentHubDir <Z-AgentHub>`：真实启动 `zmediastudio.exe --mcp-http`、`--mcp-stdio` 与 Z-AgentHub；校验 `/health` `tools=13`、401 鉴权、initialize、`tools/list` 13 工具、stdio 响应、Hub `/api/tools` 注册 13 个 `mcp__zmediastudio__mediakit_*`、Hub `/mcp` 代理 `ping`/`generate_demo`/`probe`/`transcode_audio`。结果：`RESULT pass=23 fail=0 total=23` / `RESULT zmediastudio mcp + agenthub: PASS`。
+
+## 6. 安装与启动验证
 
 - 安装程序 `dist\Z-MediaStudio-Setup-2.0.0-win64.zip` 由 ZInstaller2.0 生成；静默安装验证与哈希见 `docs/release_notes_2.0.0.md`。
 - 安装后直接启动 `zmediastudio.exe`，六个页面与渲染主壳正常，`--smoke` 在安装目录副本上同样 32/32 PASS。
 
-## 6. 复现
+## 7. 复现
 
 ```powershell
 cmd /c 'bin\zmediastudio.exe --smoke > docs\verification_smoke_raw.txt 2>&1'

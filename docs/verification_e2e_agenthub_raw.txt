@@ -1,13 +1,13 @@
-work dir : <temp work dir>
-exe      : <zmediastudio.exe>
-agenthub : <Z-AgentHub dir>
+work dir : <path>
+exe      : <path>
+agenthub : <path>
 PASS  mcp server: ready line on stderr
-PASS  mcp http: GET /health ok + tools=7
+PASS  mcp http: GET /health ok + tools=13
 PASS  mcp auth: missing token -> 401
 PASS  mcp auth: wrong token -> 401
 PASS  mcp initialize: protocol 2025-06-18 + serverInfo zmediastudio-mcp
 PASS  mcp notifications/initialized -> 202 empty
-PASS  mcp tools/list: seven mediakit_* tools
+PASS  mcp tools/list: thirteen mediakit_* tools
 PASS  mcp malformed JSON -> -32700
 PASS  tool mediakit_ping: isError=false + service banner
 PASS  tool mediakit_generate_demo: writes mp4
@@ -17,7 +17,7 @@ PASS  tool mediakit_transcode_audio: flac -> mp3/mp4
 PASS  tool unknown: isError=true
 PASS  stdio: 3 JSON-RPC responses on stdout only
 PASS  agenthub: hub HTTP server up with auth
-PASS  agenthub /api/tools: registers seven mcp__zmediastudio__* tools
+PASS  agenthub /api/tools: registers thirteen mcp__zmediastudio__* tools
 PASS  agenthub /mcp initialize: serverInfo z-agenthub
 PASS  agenthub /mcp tools/list: exposes Z-MediaStudio tools via Hub
 PASS  agenthub /mcp -> mediakit_ping returns engine banner
@@ -27,3 +27,4 @@ PASS  agenthub /mcp -> mediakit_transcode_audio flac -> mp3 via Hub
 
 RESULT  pass=23 fail=0 total=23
 RESULT  zmediastudio mcp + agenthub: PASS
+
