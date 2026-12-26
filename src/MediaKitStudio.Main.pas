@@ -77,6 +77,7 @@ begin
   end;
 end;
 
+
 procedure TMediaKitStudioMainForm.FormCreate(Sender: TObject);
 begin
   FShotDone := False;

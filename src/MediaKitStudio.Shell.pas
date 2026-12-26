@@ -1,9 +1,10 @@
-﻿unit MediaKitStudio.Shell;
+unit MediaKitStudio.Shell;
 
-{ Z-MediaStudio 2.0 rendered shell: every visible pixel is painted onto a
+{ Z-MediaStudio 3.0 rendered shell: every visible pixel is painted onto a
   GDI+ surface; LCL only provides the host window, a PaintBox, one hidden
   TEdit for text input and file dialogs. Pages: overview, player, convert,
-  stream, MCP / Agent, about. }
+  stream, process (v3 multiprocess bus), MCP / Agent, about.
+  Colours come from MediaKitStudio.Theme (semantic tokens, light/dark). }
 
 {$mode objfpc}{$H+}
 
@@ -14,10 +15,11 @@ uses
   Clipbrd, LCLType, Windows,
   Z.Core, Z.MemoryRaster, MediaKit.Container.Types, MediaKit.Player,
   MediaKitStudio.Core, MediaKitStudio.Stream, MediaKitStudio.Playback,
-  MediaKitStudio.Tasks, MediaKitStudio.Mcp, MediaKitStudio.Render;
+  MediaKitStudio.Tasks, MediaKitStudio.Mcp, MediaKitStudio.Render,
+  MediaKitStudio.Theme;
 
 type
-  TShellPage = (spOverview, spPlayer, spConvert, spStream, spMcp, spAbout);
+  TShellPage = (spOverview, spPlayer, spConvert, spStream, spProcess, spMcp, spAbout);
 
   TQueueStatus = (qsPending, qsRunning, qsDone, qsFailed, qsCancelled);
   TQueueItem = record
@@ -34,11 +36,7 @@ type
     X, Y, W, H: Integer;
   end;
 
-  TTheme = record
-    Dark: Boolean;
-    Bg, Bg2, Surface, Surface2, Inset, Border, BorderSoft: TMediaColor;
-    Text, Text2, Muted, Accent, Accent2, Success, Warning, Danger: TMediaColor;
-  end;
+  TTheme = TStudioPalette;
 
   TMediaShell = class
   private
@@ -144,14 +142,17 @@ type
     procedure PaintStreamPush(X, Y, W, H: Integer);
     procedure PaintStreamPull(X, Y, W, H: Integer);
     procedure PaintStreamServer(X, Y, W, H: Integer);
+    procedure PaintProcess;
     procedure PaintMcp;
     procedure PaintAbout;
     procedure PaintInspectorOverview(X, Y, W, H: Integer);
     procedure PaintInspectorPlayer(X, Y, W, H: Integer);
     procedure PaintInspectorConvert(X, Y, W, H: Integer);
     procedure PaintInspectorStream(X, Y, W, H: Integer);
+    procedure PaintInspectorProcess(X, Y, W, H: Integer);
     procedure PaintInspectorMcp(X, Y, W, H: Integer);
     procedure PaintInspectorAbout(X, Y, W, H: Integer);
+    procedure ApplyFfmpegMode(const AMode: string);
     { actions }
     procedure DoClick(const AId: string);
     procedure BrowseField(const AField: string; ASave: Boolean; const AFilter: string);
@@ -213,6 +214,8 @@ function HexToInt(const S: string; ADef: Integer = 0): Integer;
 
 implementation
 
+uses MediaKitStudio.ProcessBus;
+
 function HexToInt(const S: string; ADef: Integer): Integer;
 begin
   Result := StrToIntDef(S, ADef);
@@ -270,29 +273,7 @@ end;
 
 procedure TMediaShell.SetTheme(ADark: Boolean);
 begin
-  FTheme.Dark := ADark;
-  if ADark then
-  begin
-    FTheme.Bg := HexColor('080D16'); FTheme.Bg2 := HexColor('0C1320');
-    FTheme.Surface := HexColor('101927'); FTheme.Surface2 := HexColor('142033');
-    FTheme.Inset := HexColor('0A111D'); FTheme.Border := HexColor('223149');
-    FTheme.BorderSoft := HexColor('1A2639'); FTheme.Text := HexColor('EEF3FC');
-    FTheme.Text2 := HexColor('A9B8D0'); FTheme.Muted := HexColor('6E809B');
-    FTheme.Accent := HexColor('5C8DFF'); FTheme.Accent2 := HexColor('8B6CFF');
-    FTheme.Success := HexColor('3DDC97'); FTheme.Warning := HexColor('F6B85A');
-    FTheme.Danger := HexColor('FF6B82');
-  end
-  else
-  begin
-    FTheme.Bg := HexColor('F2F5FA'); FTheme.Bg2 := HexColor('FFFFFF');
-    FTheme.Surface := HexColor('FFFFFF'); FTheme.Surface2 := HexColor('F4F7FC');
-    FTheme.Inset := HexColor('F7F9FD'); FTheme.Border := HexColor('D5DEEB');
-    FTheme.BorderSoft := HexColor('E4EAF3'); FTheme.Text := HexColor('152035');
-    FTheme.Text2 := HexColor('52627B'); FTheme.Muted := HexColor('7E8CA2');
-    FTheme.Accent := HexColor('2563EB'); FTheme.Accent2 := HexColor('7C5CFC');
-    FTheme.Success := HexColor('0E9F6E'); FTheme.Warning := HexColor('C77A10');
-    FTheme.Danger := HexColor('D8425C');
-  end;
+  FTheme := StudioPalette(ADark);
   RefreshTheme;
 end;
 
@@ -326,9 +307,27 @@ begin
   Result := v;
 end;
 
+function Copy2Name(const S: string): string;
+var p: Integer;
+begin p := Pos('=', S); if p > 0 then Result := Copy(S, 1, p - 1) else Result := S; end;
+
 procedure TMediaShell.SetF(const AId, AValue: string);
+var
+  idx, i: Integer;
 begin
-  FFields.Values[AId] := AValue;
+  idx := -1;
+  for i := 0 to FFields.Count - 1 do
+  begin
+    if Copy2Name(FFields[i]) = AId then
+    begin
+      idx := i;
+      Break;
+    end;
+  end;
+  if idx >= 0 then
+    FFields[idx] := AId + '=' + AValue
+  else
+    FFields.Add(AId + '=' + AValue);
 end;
 
 function TMediaShell.FInt(const AId: string; ADef: Integer): Integer;
@@ -434,7 +433,9 @@ constructor TMediaShell.Create(AHost: TControl; AEdit: TEdit; AOpen: TOpenDialog
 begin
   inherited Create;
   FHost := AHost; FEdit := AEdit; FDlgOpen := AOpen; FDlgSave := ASave;
+
   FSurface := TMediaSurface.Create;
+
   FFields := TStringList.Create;
   FLogs := TStringList.Create;
   FMuxLogs := TStringList.Create;
@@ -444,6 +445,8 @@ begin
   FRects.NameValueSeparator := '=';
   FFields.NameValueSeparator := '=';
   FFields.CaseSensitive := False;
+  FFields.UseLocale := False;
+  FRects.UseLocale := False;
   FPage := spOverview;
   FConvTab := 0; FStreamTab := 0;
   FShotDemo := ''; FShotDemoAt := 0; FShotHold := 0;
@@ -452,18 +455,34 @@ begin
   FTaskStartedAt := 0;
   FToastUntil := 0;
   FLastLogPoll := 0;
+
   Randomize;
-  SetF('vfmt', 'mp4'); SetF('vvc', 'h264'); SetF('vac', 'aac'); SetF('vq', '24');
+
+  SetF('vfmt', 'mp4');
+
+  SetF('vvc', 'h264');
+  SetF('vac', 'aac');
+  SetF('vq', '24');
   SetF('vbr', '128');
-  SetF('acodec', 'mp3'); SetF('arate', '44100'); SetF('ach', '2');
+  SetF('acodec', 'mp3');
+  SetF('arate', '44100');
+  SetF('ach', '2');
   SetF('abr', '192');
-  SetF('muxfmt', 'mp4'); SetF('muxfps', '30'); SetF('muxac', 'auto');
+
+  SetF('muxfmt', 'mp4');
+   SetF('muxfps', '30'); SetF('muxac', 'auto');
   SetF('pushproto', 'rtmp'); SetF('pushrt', '1');
   SetF('pullproto', 'rtmp'); SetF('pulldur', '8'); SetF('pullauto', '1');
   SetF('srvproto', 'rtmp'); SetF('srvhost', '127.0.0.1'); SetF('srvport', '1935');
   SetF('mcp_host', '127.0.0.1'); SetF('mcp_port', '19931');
   SetF('mcp_token', 'zms-local-' + LowerCase(IntToHex(Random(MaxInt), 8)));
+
+  SetF('ffmpegmode', StudioFfmpegModeNorm);
+
+  StudioFfmpegMode := FVal('ffmpegmode', 'auto');
+
   SetTheme(True);
+
   if FEdit <> nil then
   begin
     FEdit.Visible := False;
@@ -472,7 +491,9 @@ begin
     FEdit.Color := FTheme.Inset;
     FEdit.Font.Color := FTheme.Text;
   end;
-  Toast('欢迎使用 Z-MediaStudio 2.0 · 纯原生 Z-MediaKit 媒体工作台');
+
+  Toast('欢迎使用 Z-MediaStudio 3.0 · ZIPC 多进程媒体工作台');
+
 end;
 
 destructor TMediaShell.Destroy;
@@ -588,10 +609,9 @@ begin
   end;
   if AKind = 1 then
   begin
+    FSurface.FillRoundRect(X, Y, W, H, 8, bg);
     if AEnabled then
-      FSurface.FillRoundRectGradient(X, Y, W, H, 8, FTheme.Accent, FTheme.Accent2, False)
-    else
-      FSurface.FillRoundRect(X, Y, W, H, 8, bg);
+      FSurface.StrokeRoundRect(X, Y, W, H, 8, TAlpha(FTheme.Accent2, 200), 1);
   end
   else
   begin
@@ -720,6 +740,7 @@ begin
     spPlayer: PaintPlayer;
     spConvert: PaintConvert;
     spStream: PaintStream;
+    spProcess: PaintProcess;
     spMcp: PaintMcp;
     spAbout: PaintAbout;
   end;
@@ -728,65 +749,89 @@ end;
 
 procedure TMediaShell.PaintTopBar;
 var
-  x, y, mw: Integer;
-  title, sub: string;
+  x, y, pageX, pageW: Integer;
+  title, sub, ffLabel, ffState: string;
   mcpOn: Boolean;
-  pageX, pageW: Integer;
+  ffOk: Boolean;
+  ffMode: string;
+  ffCol: TMediaColor;
 begin
   Rect(0, 0, FWidth, 64, FTheme.Bg2);
   Rect(0, 63, FWidth, 1, FTheme.BorderSoft);
-  { logo }
-  FSurface.FillRoundRectGradient(18, 16, 34, 34, 9, FTheme.Accent, FTheme.Accent2, False);
-  { play triangle }
-  FSurface.FillRect(31, 25, 3, 16, MediaRGB(255, 255, 255));
-  FSurface.FillRect(34, 28, 3, 10, MediaRGB(255, 255, 255));
-  FSurface.FillRect(37, 31, 3, 4, MediaRGB(255, 255, 255));
+  { brand mark: solid accent tile, no gradient }
+  FSurface.FillRoundRect(18, 15, 34, 34, 9, FTheme.Accent);
+  FSurface.FillRect(31, 24, 3, 16, MediaRGB(255, 255, 255));
+  FSurface.FillRect(34, 27, 3, 10, MediaRGB(255, 255, 255));
+  FSurface.FillRect(37, 30, 3, 4, MediaRGB(255, 255, 255));
   Txt('Z-MediaStudio', 62, 12, 180, 18, FTheme.Text, True);
-  Txt('v2.0.0 · Z-MediaKit 全能媒体工作台', 62, 36, 230, 11, FTheme.Text2, False, maLeft, True);
+  Txt('v3.0.0 · ZIPC 多进程媒体工作台', 62, 36, 230, 11, FTheme.Text2, False, maLeft, True);
   case FPage of
-    spOverview: begin title := '总览'; sub := '本地媒体处理、播放、流媒体与智能体入口'; end;
+    spOverview: begin title := '总览'; sub := '子进程媒体任务、播放、流媒体与智能体入口'; end;
     spPlayer: begin title := '播放器'; sub := '原生播放本地视频与音频'; end;
-    spConvert: begin title := '转换'; sub := '视频重编码、音频批量队列与裸流封装'; end;
+    spConvert: begin title := '转换'; sub := '子进程转码、音频批量队列与裸流封装'; end;
     spStream: begin title := '流媒体'; sub := '推流、拉流录制与内置中继服务'; end;
+    spProcess: begin title := '进程总线'; sub := 'ZIPC + LingoFuse RPC；zShell 调度子进程；FFmpeg 桥接策略'; end;
     spMcp: begin title := 'MCP · Agent'; sub := '让 Z-AgentHub 直接调用同一个媒体引擎'; end;
-  else begin title := '关于'; sub := 'Z-MediaStudio 2.0 与 Z-MediaKit 开源体系'; end;
+  else begin title := '关于'; sub := 'Z-MediaStudio 3.0 与 Z-MediaKit 开源体系'; end;
   end;
-  pageX := 300; pageW := FWidth - 300 - 430;
+  pageX := 240;
+  pageW := FWidth - pageX - 446;
   if pageW > 120 then
   begin
     Txt(title, pageX, 12, pageW, 17, FTheme.Text, True, maLeft, True);
     Txt(sub, pageX, 36, pageW, 11.5, FTheme.Text2, False, maLeft, True);
   end;
-  { right pills }
-  x := FWidth - 20;
-  { theme button }
+  { right chips }
+  x := FWidth - 18;
   x := x - 74;
-  FSurface.FillRoundRect(x, 17, 74, 30, 8, FTheme.Surface2);
-  FSurface.StrokeRoundRect(x, 17, 74, 30, 8, FTheme.Border, 1);
+  FSurface.FillRoundRect(x, 16, 74, 32, 8, FTheme.Surface2);
+  FSurface.StrokeRoundRect(x, 16, 74, 32, 8, FTheme.Border, 1);
   Txt(IfV(FTheme.Dark, '浅色', '深色'), x, 23, 74, 12, FTheme.Text, False, maCenter, False);
-  Hit('theme', x, 17, 74, 30);
+  Hit('theme', x, 16, 74, 32);
   mcpOn := (FMCPHttp <> nil) and FMCPHttp.Started;
-  x := x - 12 - 122;
-  FSurface.FillRoundRect(x, 17, 122, 30, 8, TAlpha(IfV(mcpOn, FTheme.Success, FTheme.Muted), 34));
+  x := x - 10 - 122;
+  FSurface.FillRoundRect(x, 16, 122, 32, 8, IfV(mcpOn, FTheme.SuccessSoft, FTheme.Surface2));
+  FSurface.StrokeRoundRect(x, 16, 122, 32, 8, IfV(mcpOn, TAlpha(FTheme.Success, 120), FTheme.Border), 1);
   FSurface.FillCircle(x + 15, 32, 4, IfV(mcpOn, FTheme.Success, FTheme.Muted));
   Txt(IfV(mcpOn, 'MCP 运行中', 'MCP 未启动'), x + 26, 23, 94, 12,
-    IfV(mcpOn, FTheme.Success, FTheme.Text2), True, maLeft, True);
-  Hit('mcp_top', x, 17, 122, 30);
-  x := x - 12 - 152;
-  FSurface.FillRoundRect(x, 17, 152, 30, 8, FTheme.Surface2);
-  FSurface.StrokeRoundRect(x, 17, 152, 30, 8, FTheme.Border, 1);
-  FSurface.FillCircle(x + 15, 32, 4, FTheme.Accent);
-  Txt('Z-MediaKit 原生', x + 26, 23, 122, 12, FTheme.Text2, False, maLeft, True);
-  mw := 0;
+    IfV(mcpOn, FTheme.Success, FTheme.Text2), mcpOn, maLeft, True);
+  Hit('mcp_top', x, 16, 122, 32);
+  { FFmpeg bridge policy chip }
+  ffMode := StudioFfmpegModeNorm;
+  ffOk := StudioFfmpegAvailable;
+  if ffMode = 'off' then ffLabel := 'FFmpeg 关闭'
+  else if ffMode = 'always' then ffLabel := 'FFmpeg 强制'
+  else ffLabel := 'FFmpeg 自动';
+  if ffMode = 'off' then
+  begin
+    ffCol := FTheme.Muted;
+    ffState := '关闭';
+  end
+  else if ffOk then
+  begin
+    ffCol := FTheme.Success;
+    ffState := '就绪';
+  end
+  else
+  begin
+    ffCol := FTheme.Warning;
+    ffState := '未找到';
+  end;
+  x := x - 10 - 166;
+  FSurface.FillRoundRect(x, 16, 166, 32, 8, FTheme.Surface2);
+  FSurface.StrokeRoundRect(x, 16, 166, 32, 8,
+    IfV((ffMode <> 'off') and ffOk, TAlpha(FTheme.Success, 110), FTheme.Border), 1);
+  FSurface.FillCircle(x + 15, 32, 4, ffCol);
+  Txt(ffLabel + ' · ' + ffState, x + 26, 23, 132, 12, FTheme.Text, False, maLeft, True);
+  Hit('ffmpeg_mode', x, 16, 166, 32);
   y := 0;
 end;
 
 procedure TMediaShell.PaintNav;
 const
-  names: array[0..5] of string = ('总览', '播放器', '转换', '流媒体', 'MCP · Agent', '关于');
+  names: array[0..6] of string = ('总览', '播放器', '转换', '流媒体', '进程总线', 'MCP · Agent', '关于');
 var
-  i, ty, ny: Integer;
-  y: Integer;
+  i, ty, ny, y, badgeX: Integer;
   active: Boolean;
   C: TMediaColor;
 begin
@@ -795,18 +840,18 @@ begin
   Rect(211, y, 1, FHeight - y - 30, FTheme.BorderSoft);
   Txt('工作区', 20, y + 18, 160, 11, FTheme.Muted, True);
   ny := y + 42;
-  for i := 0 to 5 do
+  for i := 0 to 6 do
   begin
     active := Ord(FPage) = i;
-    ty := ny + i * 48;
+    ty := ny + i * 46;
     if active then
     begin
-      FSurface.FillRoundRectGradient(12, ty, 188, 40, 9, TAlpha(FTheme.Accent, 235),
-        TAlpha(FTheme.Accent2, 200), False);
-      FSurface.FillRoundRect(12, ty + 9, 3, 22, 2, MediaRGB(255, 255, 255));
+      { solid tinted surface + accent rail: no gradient }
+      FSurface.FillRoundRect(12, ty, 188, 40, 8, FTheme.AccentSoft);
+      FSurface.FillRoundRect(12, ty + 9, 3, 22, 2, FTheme.Accent);
     end;
-    C := IfV(active, MediaRGB(255, 255, 255), FTheme.Text2);
-    { simple icons }
+    C := IfV(active, FTheme.Accent, FTheme.Text2);
+    { line icons }
     if i = 0 then
     begin
       FSurface.FillRoundRect(30, ty + 11, 7, 7, 2, C);
@@ -816,7 +861,7 @@ begin
     end
     else if i = 1 then
     begin
-      FSurface.FillCircle(39, ty + 20, 9, TAlpha(C, 50));
+      FSurface.FillCircle(39, ty + 20, 9, TAlpha(C, 46));
       FSurface.FillRect(36, ty + 15, 3, 10, C);
       FSurface.FillRect(39, ty + 17, 3, 6, C);
       FSurface.FillRect(42, ty + 19, 2, 2, C);
@@ -836,6 +881,15 @@ begin
     end
     else if i = 4 then
     begin
+      { process bus: three linked nodes }
+      FSurface.StrokeRoundRect(29, ty + 11, 10, 8, 2, C, 1.6);
+      FSurface.StrokeRoundRect(41, ty + 22, 10, 8, 2, C, 1.6);
+      FSurface.Line(39, ty + 17, 46, ty + 24, C, 1.5);
+      FSurface.FillCircle(31, ty + 26, 2.4, C);
+      FSurface.Line(35, ty + 26, 45, ty + 26, C, 1.4);
+    end
+    else if i = 5 then
+    begin
       FSurface.FillCircle(37, ty + 17, 2.5, C);
       FSurface.FillCircle(44, ty + 20, 2.5, C);
       FSurface.FillCircle(36, ty + 24, 2.5, C);
@@ -850,26 +904,32 @@ begin
       FSurface.Line(39, ty + 19, 39, ty + 26, C, 2);
     end;
     Txt(names[i], 62, ty + 11, 118, 13.5, C, active, maLeft, True);
-    if i = 4 then
-    begin
-      if (FMCPHttp <> nil) and FMCPHttp.Started then
-        FSurface.FillCircle(184, ty + 20, 3.5, FTheme.Success);
-    end
-    else if i = 3 then
+    badgeX := 182;
+    if i = 3 then
     begin
       if SharedStreamServer.Active then
-        FSurface.FillCircle(184, ty + 20, 3.5, FTheme.Success);
+        FSurface.FillCircle(badgeX, ty + 20, 3.5, FTheme.Success);
+    end
+    else if i = 4 then
+    begin
+      if StudioBusLiveWorkers > 0 then
+        FSurface.FillCircle(badgeX, ty + 20, 3.5, FTheme.Success);
+    end
+    else if i = 5 then
+    begin
+      if (FMCPHttp <> nil) and FMCPHttp.Started then
+        FSurface.FillCircle(badgeX, ty + 20, 3.5, FTheme.Success);
     end;
     Hit('nav' + IntToStr(i), 12, ty, 188, 40);
   end;
   { engine card bottom }
-  ty := FHeight - 30 - 96;
-  FSurface.FillRoundRect(14, ty, 184, 82, 10, FTheme.Surface);
-  FSurface.StrokeRoundRect(14, ty, 184, 82, 10, FTheme.Border, 1);
-  FSurface.FillCircle(31, ty + 20, 4, FTheme.Accent);
-  Txt('Z-MediaKit', 42, ty + 12, 140, 13, FTheme.Text, True);
-  Txt('纯 Pascal · 无 FFmpeg', 26, ty + 36, 160, 11.5, FTheme.Text2);
-  Txt('容器 / 编解码 / 播放 / RTMP·RTSP', 26, ty + 54, 164, 10.5, FTheme.Muted, False, maLeft, True);
+  ty := FHeight - 30 - 102;
+  FSurface.FillRoundRect(14, ty, 184, 88, 10, FTheme.Surface);
+  FSurface.StrokeRoundRect(14, ty, 184, 88, 10, FTheme.Border, 1);
+  FSurface.FillCircle(31, ty + 20, 4, FTheme.Success);
+  Txt('Z-MediaKit v3', 42, ty + 12, 140, 13, FTheme.Text, True);
+  Txt('ZIPC · LingoFuse · zShell', 26, ty + 36, 164, 11, FTheme.Text2, False, maLeft, True);
+  Txt('子进程媒体任务 · 可选 FFmpeg 桥接', 26, ty + 56, 164, 10.5, FTheme.Muted, False, maLeft, True);
 end;
 
 procedure TMediaShell.PaintTaskBar;
@@ -924,7 +984,7 @@ begin
   if (FToast <> '') and (TickNow < FToastUntil) then
     left := FToast
   else
-    left := 'Z-MediaStudio 2.0 · Z-MediaKit 原生引擎 · 无 FFmpeg · 无外部进程';
+    left := 'Z-MediaStudio 3.0 · ZIPC + LingoFuse + zShell 多进程 · 原生引擎 / 可选 FFmpeg 桥接';
   Txt(left, 16, y + 7, FWidth - 360, 11.5,
     IfV((FToast <> '') and (TickNow < FToastUntil), FTheme.Accent, FTheme.Muted),
     False, maLeft, True);
@@ -936,7 +996,7 @@ begin
   Txt(mcpTxt, rx - 170, y + 7, 170, 11.5,
     IfV((FMCPHttp <> nil) and FMCPHttp.Started, FTheme.Success, FTheme.Muted),
     False, maRight);
-  Txt('Z-MediaKit 2.0 · 原生 MCP', rx - 360, y + 7, 185, 11.5, FTheme.Text2, False, maRight);
+  Txt('Z-MediaKit 3.0 · 多进程 + MCP', rx - 360, y + 7, 185, 11.5, FTheme.Text2, False, maRight);
 end;
 
 { -------------------------------------------------------------------------- }
@@ -976,6 +1036,7 @@ begin
     spPlayer: PaintInspectorPlayer(x, y, w, h - 26);
     spConvert: PaintInspectorConvert(x, y, w, h - 26);
     spStream: PaintInspectorStream(x, y, w, h - 26);
+    spProcess: PaintInspectorProcess(x, y, w, h - 26);
     spMcp: PaintInspectorMcp(x, y, w, h - 26);
     spAbout: PaintInspectorAbout(x, y, w, h - 26);
   end;
@@ -1196,7 +1257,7 @@ begin
     IfV(FTask <> nil, FTheme.Warning, FTheme.Text2)); Inc(iy, 26);
 
   Txt('边界说明', X, iy, W, 14, FTheme.Text, True); Inc(iy, 22);
-  FSurface.Paragraph('不依赖 FFmpeg 或外部进程；拉流先写入容器再播放，不承诺超低延迟直播；RTSP 服务支持同源发布与转发。',
+  FSurface.Paragraph('推拉流任务由 worker 子进程执行；拉流先写入容器再播放，不承诺超低延迟直播；RTSP 服务支持同源发布与转发。',
     X, iy, W, 11.5, FTheme.Text2, False, 1.55);
 end;
 
@@ -1253,15 +1314,15 @@ begin
   Txt('产品信息', X, iy, W, 14, FTheme.Text, True); Inc(iy, 24);
   Card(X, iy, W, 118, FTheme.Surface, 10);
   Txt('Z-MediaStudio', X + 14, iy + 12, W - 28, 15, FTheme.Text, True);
-  Txt('版本 2.0.0', X + 14, iy + 38, W - 28, 11.5, FTheme.Text2);
+  Txt('版本 3.0.0 · 多进程架构', X + 14, iy + 38, W - 28, 11.5, FTheme.Text2);
   Txt('引擎 Z-MediaKit', X + 14, iy + 58, W - 28, 11.5, FTheme.Text2);
   Txt('界面：LCL 宿主 + GDI+ 自绘渲染主壳', X + 14, iy + 78, W - 28, 11, FTheme.Text2, False, maLeft, True);
   Txt('许可证 GPL-3.0-or-later · 全开源', X + 14, iy + 96, W - 28, 11, FTheme.Muted);
   Inc(iy, 134);
 
   Txt('核心承诺', X, iy, W, 14, FTheme.Text, True); Inc(iy, 22);
-  FSurface.Paragraph('• 不捆绑 FFmpeg，不启动外部进程' + #13#10 +
-    '• 视频、音频、播放、推拉流均由纯 Pascal 实现' + #13#10 +
+  FSurface.Paragraph('• 媒体任务在独立子进程中执行（ZIPC + LingoFuse）' + #13#10 +
+    '• 原生 Z-MediaKit 子进程 + 可选 FFmpeg 桥接' + #13#10 +
     '• 原生 MCP 让智能体直接复用桌面能力' + #13#10 +
     '• 安装程序离线交付，可独立运行',
     X, iy, W, 11.5, FTheme.Text2, False, 1.5);
@@ -1280,8 +1341,9 @@ end;
 
 procedure TMediaShell.PaintOverview;
 var
-  cx, cy, cw, ch, y, gap, qw, i, r, cardW, cardH: Integer;
-  hot: Boolean;
+  cx, cy, cw, ch, y, gap, qw, i, r, cardW, cardH, tx: Integer;
+  ffMode, ffLabel, ffPath: string;
+  ffOk: Boolean;
 begin
   cx := 232; cy := 80;
   cw := FWidth - 212 - 312 - 40;
@@ -1289,87 +1351,122 @@ begin
   if cw < 100 then Exit;
 
   Txt('总览', cx, cy, 200, 19, FTheme.Text, True);
-  Txt('纯原生 Z-MediaKit 驱动的一体化媒体工作台', cx, cy + 28, cw, 12, FTheme.Text2);
+  Txt('ZIPC 多进程媒体工作台 · 子进程转码 / 可选 FFmpeg 桥接 / 内置 MCP', cx, cy + 28, cw, 12, FTheme.Text2, False, maLeft, True);
   Inc(cy, 52);
 
-  { Hero }
-  cardH := 114;
-  FSurface.FillRoundRectGradient(cx, cy, cw, cardH, 16,
-    MediaMix(FTheme.Surface, FTheme.Accent, 0.24),
-    MediaMix(FTheme.Surface, FTheme.Accent2, 0.26), False);
-  FSurface.StrokeRoundRect(cx, cy, cw, cardH, 16, TAlpha(FTheme.Accent, 150), 1);
-  Txt('全能媒体工作台', cx + 22, cy + 16, 360, 21, FTheme.Text, True);
-  Txt('转换视频与音频、本地播放、RTMP/RTSP 推拉流与中继服务，全部由纯 Pascal 引擎原生完成。',
-    cx + 22, cy + 46, Max(260, cw - 360), 12, FTheme.Text2, False, maLeft, True);
-  Txt('无 FFmpeg · 无外部进程 · 内置 MCP 智能体接口', cx + 22, cy + 70, Max(260, cw - 360), 11.5, FTheme.Accent, True, maLeft, True);
-  { tags right }
+  { Hero: solid surface with accent rail (no gradients) }
+  cardH := 104;
+  Card(cx, cy, cw, cardH, FTheme.Surface, 12);
+  FSurface.FillRoundRect(cx, cy + 1, 4, cardH - 2, 2, FTheme.Accent);
+  Txt('全能媒体工作台 · v3 多进程架构', cx + 22, cy + 14, 460, 19, FTheme.Text, True);
+  Txt('视频/音频转码、本地播放、RTMP/RTSP 推拉流与中继全部保留；所有重活进入独立子进程，zShell 调度、ZIPC + LingoFuse RPC 通讯。',
+    cx + 22, cy + 42, Max(260, cw - 270), 12, FTheme.Text2, False, maLeft, True);
+  Txt('原生 Z-MediaKit 子进程 · 可选 FFmpeg 桥接（off / auto / always）· 内置 MCP 接入 Z-AgentHub',
+    cx + 22, cy + 68, Max(260, cw - 270), 11.5, FTheme.Accent, True, maLeft, True);
   if cw > 620 then
   begin
-    Pill('ov_tag_play', '播放', cx + cw - 252, cy + 18, 68, False, False);
-    Pill('ov_tag_conv', '转码', cx + cw - 176, cy + 18, 68, False, False);
-    Pill('ov_tag_stream', '流媒体', cx + cw - 100, cy + 18, 78, False, False);
-    Pill('ov_tag_mcp', 'MCP', cx + cw - 156, cy + 58, 68, False, False);
-    Pill('ov_tag_native', '纯原生', cx + cw - 80, cy + 58, 68, False, False);
+    Txt('活动子进程', cx + cw - 212, cy + 14, 196, 10.5, FTheme.Muted, False, maRight);
+    Txt(IntToStr(StudioBusLiveWorkers) + ' 活动 · ' + IntToStr(StudioBusSpawns) + ' 累计',
+      cx + cw - 252, cy + 32, 236, 14, FTheme.Text, True, maRight);
+    Txt('LingoFuse RPC ' + IntToStr(StudioBusRpcCalls) + ' 次', cx + cw - 212, cy + 58, 196, 11, FTheme.Text2, False, maRight);
   end;
   Inc(cy, cardH + 16);
 
-  { Quick actions }
+  { Quick actions: 5 cards in one row }
   Txt('快捷操作', cx, cy, 200, 14, FTheme.Text, True);
   Inc(cy, 24);
-  gap := 14;
-  qw := (cw - gap * 3) div 4;
-  cardH := 82;
-  for i := 0 to 3 do
+  gap := 12;
+  qw := (cw - gap * 4) div 5;
+  cardH := 72;
+  for i := 0 to 4 do
   begin
     r := cx + i * (qw + gap);
     Card(r, cy, qw, cardH, FTheme.Surface, 12);
+    FSurface.FillRoundRect(r + 12, cy + 16, 4, 20, 2, FTheme.Accent);
     case i of
-      0: begin Txt('▶', r + 14, cy + 14, 28, 18, FTheme.Accent, True); Txt('打开媒体播放', r + 50, cy + 16, qw - 60, 13, FTheme.Text, True, maLeft, True); Txt('MP4 / MKV / FLAC', r + 50, cy + 40, qw - 60, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_play', r, cy, qw, cardH); end;
-      1: begin Txt('⇄', r + 14, cy + 14, 28, 18, FTheme.Accent, True); Txt('视频转码', r + 50, cy + 16, qw - 60, 13, FTheme.Text, True, maLeft, True); Txt('H.264 / H.265', r + 50, cy + 40, qw - 60, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_video', r, cy, qw, cardH); end;
-      2: begin Txt('♫', r + 14, cy + 14, 28, 18, FTheme.Accent, True); Txt('音频批量转码', r + 50, cy + 16, qw - 60, 13, FTheme.Text, True, maLeft, True); Txt('MP3 / AAC / FLAC / Opus', r + 50, cy + 40, qw - 60, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_audio', r, cy, qw, cardH); end;
-      3: begin Txt('◎', r + 14, cy + 14, 28, 18, FTheme.Accent, True); Txt('流媒体中心', r + 50, cy + 16, qw - 60, 13, FTheme.Text, True, maLeft, True); Txt('推流 · 拉流 · 中继', r + 50, cy + 40, qw - 60, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_stream', r, cy, qw, cardH); end;
+      0: begin Txt('媒体播放', r + 24, cy + 14, qw - 34, 13, FTheme.Text, True, maLeft, True); Txt('MP4 / MKV / FLAC', r + 24, cy + 38, qw - 34, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_play', r, cy, qw, cardH); end;
+      1: begin Txt('视频转码', r + 24, cy + 14, qw - 34, 13, FTheme.Text, True, maLeft, True); Txt('子进程 · H.264/H.265', r + 24, cy + 38, qw - 34, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_video', r, cy, qw, cardH); end;
+      2: begin Txt('音频批量', r + 24, cy + 14, qw - 34, 13, FTheme.Text, True, maLeft, True); Txt('MP3/AAC/FLAC/Opus', r + 24, cy + 38, qw - 34, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_audio', r, cy, qw, cardH); end;
+      3: begin Txt('流媒体中心', r + 24, cy + 14, qw - 34, 13, FTheme.Text, True, maLeft, True); Txt('推流 · 拉流 · 中继', r + 24, cy + 38, qw - 34, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_stream', r, cy, qw, cardH); end;
+      4: begin Txt('进程总线', r + 24, cy + 14, qw - 34, 13, FTheme.Text, True, maLeft, True); Txt('ZIPC · 子进程 · FFmpeg', r + 24, cy + 38, qw - 34, 10.5, FTheme.Text2, False, maLeft, True); Hit('ov_process', r, cy, qw, cardH); end;
     end;
   end;
   Inc(cy, cardH + 16);
 
-  { Capability grid }
-  Txt('原生引擎能力', cx, cy, 200, 14, FTheme.Text, True);
+  { v3 multiprocess engine row }
+  Txt('v3 多进程引擎', cx, cy, 200, 14, FTheme.Text, True);
   Inc(cy, 24);
-  gap := 14;
+  gap := 12;
   cardW := (cw - gap * 2) div 3;
-  cardH := Max(86, (FHeight - 102 - 16 - cy - gap) div 2);
+  cardH := 104;
+  for i := 0 to 2 do
+  begin
+    r := cx + i * (cardW + gap);
+    Card(r, cy, cardW, cardH, FTheme.Surface, 12);
+    if i = 0 then
+    begin
+      Txt('zShell 子进程调度', r + 16, cy + 12, cardW - 32, 13.5, FTheme.Text, True);
+      Txt('每个转码 / 推拉流任务派生独立 worker 进程，主进程只调度；任务结束回收子进程。',
+        r + 16, cy + 38, cardW - 32, 11, FTheme.Text2, False, maLeft, True);
+      Txt('Z.ShellRunner · --worker-bus --role=engine', r + 16, cy + cardH - 24, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
+    end
+    else if i = 1 then
+    begin
+      Txt('LingoFuse over ZIPC', r + 16, cy + 12, cardW - 32, 13.5, FTheme.Text, True);
+      Txt('子进程与宿主通过共享内存消息队列通讯：lingofuse.call 请求 / JSON 回复。',
+        r + 16, cy + 38, cardW - 32, 11, FTheme.Text2, False, maLeft, True);
+      Txt('ZIPC 队列 zms_<pid>_<n> · RPC 累计 ' + IntToStr(StudioBusRpcCalls) + ' 次', r + 16, cy + cardH - 24, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
+    end
+    else
+    begin
+      ffMode := StudioFfmpegModeNorm;
+      ffOk := StudioFfmpegAvailable;
+      ffPath := StudioResolveFfmpegExe;
+      if ffMode = 'off' then ffLabel := '关闭'
+      else if ffMode = 'always' then ffLabel := '强制'
+      else ffLabel := '自动';
+      Txt('FFmpeg 桥接 · ' + ffLabel, r + 16, cy + 12, cardW - 32, 13.5, FTheme.Text, True);
+      Txt('用户可选是否使用 FFmpeg：原生遇问题自动切换，或直接强制走 FFmpeg 子进程。',
+        r + 16, cy + 38, cardW - 32, 11, FTheme.Text2, False, maLeft, True);
+      if ffOk then
+        tx := cardW - 32
+      else
+        tx := cardW - 32;
+      Txt(IfV(ffOk, ExtractFileName(ffPath), '未找到 ffmpeg.exe'), r + 16, cy + cardH - 24, tx, 10.5,
+        IfV(ffOk, FTheme.Success, FTheme.Warning), False, maLeft, True);
+    end;
+  end;
+  Inc(cy, cardH + 16);
+
+  { Capability grid 2x3 }
+  Txt('能力矩阵', cx, cy, 200, 14, FTheme.Text, True);
+  Inc(cy, 24);
+  gap := 12;
+  cardW := (cw - gap * 2) div 3;
+  cardH := Max(72, (FHeight - 102 - 16 - cy - gap) div 2);
   for i := 0 to 5 do
   begin
     r := cx + (i mod 3) * (cardW + gap);
     y := cy + (i div 3) * (cardH + gap);
     Card(r, y, cardW, cardH, FTheme.Surface, 12);
-    FSurface.FillCircle(r + 20, y + 22, 5, FTheme.Accent);
+    FSurface.FillRoundRect(r + 16, y + 16, 4, 16, 2, FTheme.Accent);
     case i of
-      0: begin Txt('视频转码', r + 34, y + 12, cardW - 44, 13, FTheme.Text, True);
-           FSurface.Paragraph('原生 H.264/H.265 解码与重编码，MP4/MKV 输出，可换音轨与画质。', r + 16, y + 40, cardW - 32, 11, FTheme.Text2, False, 1.5); end;
-      1: begin Txt('音频转码', r + 34, y + 12, cardW - 44, 13, FTheme.Text, True);
-           FSurface.Paragraph('MP3/AAC/FLAC/Opus 互转，采样率/声道/码率可调，支持批量队列。', r + 16, y + 40, cardW - 32, 11, FTheme.Text2, False, 1.5); end;
-      2: begin Txt('本地播放', r + 34, y + 12, cardW - 44, 13, FTheme.Text, True);
-           FSurface.Paragraph('内置播放器解码视频帧与音频，带进度、音量、轨道检查器。', r + 16, y + 40, cardW - 32, 11, FTheme.Text2, False, 1.5); end;
-      3: begin Txt('流媒体推拉', r + 34, y + 12, cardW - 44, 13, FTheme.Text, True);
-           FSurface.Paragraph('RTMP/RTSP 推流与拉流录制，拉流先落盘 MKV/MP4 再预览。', r + 16, y + 40, cardW - 32, 11, FTheme.Text2, False, 1.5); end;
-      4: begin Txt('内置中继', r + 34, y + 12, cardW - 44, 13, FTheme.Text, True);
-           FSurface.Paragraph('同进程启动 RTMP/RTSP 服务，支持发布者转发与播放者拉流。', r + 16, y + 40, cardW - 32, 11, FTheme.Text2, False, 1.5); end;
-      5: begin Txt('原生 MCP', r + 34, y + 12, cardW - 44, 13, FTheme.Text, True);
-           FSurface.Paragraph('内置 13 个工具，HTTP + Bearer 鉴权，直接接入 Z-AgentHub。', r + 16, y + 40, cardW - 32, 11, FTheme.Text2, False, 1.5); end;
-    end;
-    FSurface.FillRoundRect(r + 16, y + cardH - 42, cardW - 32, 1, 0, FTheme.BorderSoft);
-    case i of
-      0: Txt('MP4 · MKV · H.264 · H.265 · AAC', r + 16, y + cardH - 30, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
-      1: Txt('MP3 · AAC · FLAC · Opus · 批量队列', r + 16, y + cardH - 30, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
-      2: Txt('视频帧 · 音频波形 · 进度 · 音量', r + 16, y + cardH - 30, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
-      3: Txt('RTMP · RTSP · 实时推流 · 落盘录制', r + 16, y + cardH - 30, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
-      4: Txt('进程内服务 · 发布者转发 · 播放者拉流', r + 16, y + cardH - 30, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
-      5: Txt('HTTP · Bearer · Z-AgentHub · 13 工具', r + 16, y + cardH - 30, cardW - 32, 10.5, FTheme.Muted, False, maLeft, True);
+      0: begin Txt('视频转码', r + 28, y + 12, cardW - 40, 13, FTheme.Text, True);
+           Txt('原生 H.264/H.265 子进程解码重编码，MP4/MKV，可换音轨与画质；失败可回退 FFmpeg。', r + 16, y + 38, cardW - 32, 10.8, FTheme.Text2, False, maLeft, True); end;
+      1: begin Txt('音频转码', r + 28, y + 12, cardW - 40, 13, FTheme.Text, True);
+           Txt('MP3/AAC/FLAC/Opus 互转，采样率/声道/码率可调，支持批量队列与 FFmpeg 回退。', r + 16, y + 38, cardW - 32, 10.8, FTheme.Text2, False, maLeft, True); end;
+      2: begin Txt('本地播放', r + 28, y + 12, cardW - 40, 13, FTheme.Text, True);
+           Txt('内置播放器解码视频帧与音频，支持进度、音量、跳转与轨道检查器。', r + 16, y + 38, cardW - 32, 10.8, FTheme.Text2, False, maLeft, True); end;
+      3: begin Txt('流媒体推拉', r + 28, y + 12, cardW - 40, 13, FTheme.Text, True);
+           Txt('RTMP/RTSP 推流与拉流录制由 worker 子进程执行，拉流落盘再预览。', r + 16, y + 38, cardW - 32, 10.8, FTheme.Text2, False, maLeft, True); end;
+      4: begin Txt('内置中继', r + 28, y + 12, cardW - 40, 13, FTheme.Text, True);
+           Txt('RTMP/RTSP 中继服务，支持发布者转发与播放者拉流，可与推拉流联动。', r + 16, y + 38, cardW - 32, 10.8, FTheme.Text2, False, maLeft, True); end;
+      5: begin Txt('原生 MCP', r + 28, y + 12, cardW - 40, 13, FTheme.Text, True);
+           Txt('内置 13 个 mediakit_* 工具，HTTP + Bearer 鉴权，直接接入 Z-AgentHub。', r + 16, y + 38, cardW - 32, 10.8, FTheme.Text2, False, maLeft, True); end;
     end;
     if i = 5 then Hit('ov_mcp', r, y, cardW, cardH);
+    if i = 4 then Hit('ov_stream', r, y, cardW, cardH);
   end;
-  hot := False;
 end;
 
 { -------------------------------------------------------------------------- }
@@ -1907,6 +2004,196 @@ end;
 { Page: MCP                                                                  }
 { -------------------------------------------------------------------------- }
 
+procedure TMediaShell.PaintProcess;
+var
+  cx, cy, cw, gap, cardW, cardH, i, y, topoW, ffW, boxY, boxH: Integer;
+  ffMode, ffExe, ffState, big: string;
+  ffOk: Boolean;
+  L: TStringList;
+begin
+  cx := 232; cy := 80;
+  cw := FWidth - 212 - 312 - 40;
+  if cw < 100 then Exit;
+  ffMode := StudioFfmpegModeNorm;
+  ffExe := StudioResolveFfmpegExe;
+  ffOk := ffExe <> '';
+
+  Txt('进程总线', cx, cy, 240, 19, FTheme.Text, True);
+  Txt('主进程只负责界面与调度；转码、封装、推拉流等重活全部在子进程中执行，zShell 派生、ZIPC + LingoFuse RPC 通讯',
+    cx, cy + 28, cw, 12, FTheme.Text2, False, maLeft, True);
+  Inc(cy, 54);
+
+  { stat cards }
+  gap := 12;
+  cardW := (cw - gap * 3) div 4;
+  cardH := 82;
+  for i := 0 to 3 do
+  begin
+    y := cy;
+    Card(cx + i * (cardW + gap), y, cardW, cardH, FTheme.Surface, 12);
+    case i of
+      0:
+        begin
+          Txt('活动 worker 子进程', cx + i * (cardW + gap) + 14, y + 12, cardW - 28, 11, FTheme.Muted);
+          Txt(IntToStr(StudioBusLiveWorkers), cx + i * (cardW + gap) + 14, y + 30, cardW - 28, 20,
+            IfV(StudioBusLiveWorkers > 0, FTheme.Success, FTheme.Text), True);
+          Txt('独立进程 · 任务结束即回收', cx + i * (cardW + gap) + 14, y + 58, cardW - 28, 10.5, FTheme.Text2, False, maLeft, True);
+        end;
+      1:
+        begin
+          Txt('累计派生', cx + i * (cardW + gap) + 14, y + 12, cardW - 28, 11, FTheme.Muted);
+          Txt(IntToStr(StudioBusSpawns), cx + i * (cardW + gap) + 14, y + 30, cardW - 28, 20, FTheme.Text, True);
+          Txt('zShell (Z.ShellRunner)', cx + i * (cardW + gap) + 14, y + 58, cardW - 28, 10.5, FTheme.Text2, False, maLeft, True);
+        end;
+      2:
+        begin
+          Txt('LingoFuse RPC 调用', cx + i * (cardW + gap) + 14, y + 12, cardW - 28, 11, FTheme.Muted);
+          Txt(IntToStr(StudioBusRpcCalls), cx + i * (cardW + gap) + 14, y + 30, cardW - 28, 20, FTheme.Text, True);
+          Txt('ZIPC 共享内存 + 消息队列', cx + i * (cardW + gap) + 14, y + 58, cardW - 28, 10.5, FTheme.Text2, False, maLeft, True);
+        end;
+      3:
+        begin
+          Txt('FFmpeg 桥接策略', cx + i * (cardW + gap) + 14, y + 12, cardW - 28, 11, FTheme.Muted);
+          if ffMode = 'off' then big := '关闭'
+          else if ffMode = 'always' then big := '强制'
+          else big := '自动';
+          Txt(big, cx + i * (cardW + gap) + 14, y + 30, cardW - 28, 20,
+            IfV(ffMode = 'off', FTheme.Text, IfV(ffOk, FTheme.Success, FTheme.Warning)), True);
+          Txt(IfV(ffOk, 'ffmpeg.exe 已找到 · 点击顶部芯片切换', '未找到 ffmpeg.exe · 放入程序目录'), cx + i * (cardW + gap) + 14, y + 58, cardW - 28, 10.5, FTheme.Text2, False, maLeft, True);
+        end;
+    end;
+  end;
+  Inc(cy, cardH + 14);
+
+  { topology + ffmpeg policy }
+  gap := 12;
+  topoW := (cw - gap) * 56 div 100;
+  ffW := cw - gap - topoW;
+  cardH := 186;
+  Card(cx, cy, topoW, cardH, FTheme.Surface, 12);
+  Txt('进程拓扑', cx + 16, cy + 12, 160, 14, FTheme.Text, True);
+  { host box }
+  boxY := cy + 46;
+  FSurface.FillRoundRect(cx + 16, boxY, 136, 62, 8, FTheme.AccentSoft);
+  FSurface.StrokeRoundRect(cx + 16, boxY, 136, 62, 8, TAlpha(FTheme.Accent, 130), 1);
+  Txt('宿主进程 · UI', cx + 26, boxY + 10, 118, 12, FTheme.Accent, True, maLeft, True);
+  Txt('调度 / 检查器 / MCP', cx + 26, boxY + 28, 118, 10.5, FTheme.Text2, False, maLeft, True);
+  Txt('PID ' + IntToStr(Windows.GetCurrentProcessId), cx + 26, boxY + 44, 118, 10.5, FTheme.Muted);
+  { child boxes }
+  boxH := 38;
+  FSurface.Line(cx + 152, boxY + 31, cx + 178, boxY + 31, FTheme.Accent, 1.5);
+  FSurface.Line(cx + 178, boxY + 19, cx + 178, boxY + 31 + 2 * 44 + 19, FTheme.Accent, 1.5);
+  for i := 0 to 2 do
+  begin
+    y := boxY + i * 44;
+    FSurface.Line(cx + 178, y + 19, cx + 198, y + 19, FTheme.Accent, 1.5);
+    FSurface.FillRoundRect(cx + 198, y, Min(248, topoW - 214), boxH, 8, FTheme.Surface2);
+    FSurface.StrokeRoundRect(cx + 198, y, Min(248, topoW - 214), boxH, 8, FTheme.Border, 1);
+    if i = 0 then
+      Txt('engine worker · 每个转码/推拉流任务一个子进程',
+        cx + 208, y + 10, Min(228, topoW - 234), 10.5, FTheme.Text, False, maLeft, True)
+    else if i = 1 then
+      Txt('ffmpeg worker · 常驻桥接，唯一可启动 ffmpeg.exe 的进程',
+        cx + 208, y + 10, Min(228, topoW - 234), 10.5, FTheme.Text, False, maLeft, True)
+    else
+      Txt('命令行入口 --worker-bus --role=<engine|ffmpeg>',
+        cx + 208, y + 10, Min(228, topoW - 234), 10.5, FTheme.Text2, False, maLeft, True);
+  end;
+  Txt('zShell 派生并回收子进程 · ZIPC 队列 zms_<pid>_<n> · RPC 通道 lingofuse.call',
+    cx + 16, cy + cardH - 22, topoW - 32, 10.5, FTheme.Muted, False, maLeft, True);
+
+  Card(cx + topoW + gap, cy, ffW, cardH, FTheme.Surface, 12);
+  Txt('FFmpeg 桥接策略', cx + topoW + gap + 16, cy + 12, ffW - 32, 14, FTheme.Text, True);
+  Txt('用户可选择是否使用 FFmpeg：原生失败时自动回退，或强制走 FFmpeg',
+    cx + topoW + gap + 16, cy + 34, ffW - 32, 11, FTheme.Text2, False, maLeft, True);
+  Pill('ffmode_off', '关闭 off', cx + topoW + gap + 16, cy + 60, 62, ffMode = 'off');
+  Pill('ffmode_auto', '自动 auto', cx + topoW + gap + 84, cy + 60, 68, ffMode = 'auto');
+  Pill('ffmode_always', '强制 always', cx + topoW + gap + 158, cy + 60, 92, ffMode = 'always');
+  if ffOk then
+  begin
+    ffState := ffExe;
+    Txt('可执行文件：' + ffState, cx + topoW + gap + 16, cy + 102, ffW - 32, 11, FTheme.Text2, False, maLeft, True);
+    Txt('状态：就绪 · 由独立 ffmpeg 子进程执行命令行', cx + topoW + gap + 16, cy + 122, ffW - 32, 11, FTheme.Success, False, maLeft, True);
+  end
+  else
+  begin
+    Txt('可执行文件：未找到', cx + topoW + gap + 16, cy + 102, ffW - 32, 11, FTheme.Warning, True, maLeft, True);
+    Txt('请把 ffmpeg.exe 放到程序目录，或 --ffmpeg=<路径> 指定', cx + topoW + gap + 16, cy + 122, ffW - 32, 10.5, FTheme.Text2, False, maLeft, True);
+  end;
+  Txt('off = 仅原生  ·  auto = 原生优先失败回退  ·  always = 直接 FFmpeg',
+    cx + topoW + gap + 16, cy + 148, ffW - 32, 10.5, FTheme.Muted, False, maLeft, True);
+  Inc(cy, cardH + 14);
+
+  { trace log }
+  cardH := Max(120, FHeight - 102 - 16 - cy);
+  Card(cx, cy, cw, cardH, FTheme.Surface, 12);
+  Txt('最近进程总线轨迹', cx + 16, cy + 12, 220, 14, FTheme.Text, True);
+  Txt('spawn / rpc / stop · 最多保留最近 64 条', cx + cw - 286, cy + 14, 270, 10.5, FTheme.Muted, False, maRight, True);
+  L := TStringList.Create;
+  try
+    StudioTraceGet(L);
+    LogBox(cx + 14, cy + 38, cw - 28, cardH - 54, L,
+      '暂无轨迹：执行一次视频/音频转码任务后，这里会出现子进程派生、LingoFuse RPC 调用与回收记录。');
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TMediaShell.PaintInspectorProcess(X, Y, W, H: Integer);
+var
+  iy: Integer;
+  ffMode, ffExe: string;
+  ffOk: Boolean;
+begin
+  iy := Y;
+  ffMode := StudioFfmpegModeNorm;
+  ffExe := StudioResolveFfmpegExe;
+  ffOk := ffExe <> '';
+
+  Txt('宿主与调度', X, iy, W, 14, FTheme.Text, True); Inc(iy, 24);
+  Card(X, iy, W, 142, FTheme.Surface, 10);
+  Txt('宿主进程 PID', X + 12, iy + 10, W - 24, 10.5, FTheme.Muted);
+  Txt(IntToStr(Windows.GetCurrentProcessId), X + 12, iy + 26, W - 24, 13, FTheme.Text, True);
+  Txt('媒体引擎', X + 12, iy + 48, W - 24, 10.5, FTheme.Muted);
+  Txt('Z-MediaKit v3 · 纯 Pascal 原生', X + 12, iy + 64, W - 24, 11.5, FTheme.Text2, False, maLeft, True);
+  Txt('子进程派生', X + 12, iy + 86, W - 24, 10.5, FTheme.Muted);
+  Txt('zShell · Z.ShellRunner', X + 12, iy + 102, W - 24, 11.5, FTheme.Text2, False, maLeft, True);
+  Txt('跨进程通讯', X + 12, iy + 124, W - 24, 10.5, FTheme.Muted);
+  Txt('ZIPC 队列 + lingofuse.call', X + 110, iy + 124, W - 122, 10.5, FTheme.Text2, False, maLeft, True);
+  Inc(iy, 158);
+
+  Txt('FFmpeg 桥接', X, iy, W, 14, FTheme.Text, True); Inc(iy, 24);
+  Card(X, iy, W, 92, FTheme.Surface, 10);
+  Txt('当前策略', X + 12, iy + 10, W - 24, 10.5, FTheme.Muted);
+  Txt(ffMode, X + 12, iy + 26, W - 24, 13, FTheme.Accent, True);
+  Txt('可执行文件', X + 12, iy + 50, W - 24, 10.5, FTheme.Muted);
+  if ffOk then
+    Txt(ExtractFileName(ffExe), X + 12, iy + 66, W - 24, 11.5, FTheme.Success, True, maLeft, True)
+  else
+    Txt('未找到 ffmpeg.exe', X + 12, iy + 66, W - 24, 11.5, FTheme.Warning, True, maLeft, True);
+  Inc(iy, 108);
+
+  Txt('策略说明', X, iy, W, 14, FTheme.Text, True); Inc(iy, 24);
+  FSurface.Paragraph('off：只使用原生 Z-MediaKit 子进程。' + #13#10 +
+    'auto：优先原生子进程，失败且找到 ffmpeg.exe 时自动交给 FFmpeg 桥接子进程。' + #13#10 +
+    'always：转码任务直接交给 FFmpeg 桥接子进程。',
+    X, iy, W, 11.5, FTheme.Text2, False, 1.55);
+end;
+
+procedure TMediaShell.ApplyFfmpegMode(const AMode: string);
+begin
+  StudioFfmpegMode := AMode;
+
+  SetF('ffmpegmode', StudioFfmpegModeNorm);
+
+  if StudioFfmpegModeNorm = 'off' then
+    Toast('FFmpeg 桥接：关闭（仅原生子进程）')
+  else if StudioFfmpegModeNorm = 'always' then
+    Toast('FFmpeg 桥接：强制（转码走 FFmpeg 子进程）')
+  else
+    Toast('FFmpeg 桥接：自动（原生失败时回退）');
+  Invalidate;
+end;
 procedure TMediaShell.PaintMcp;
 var
   cx, cy, cw, topH, metW, y, i, col, row, tx, ty, toolsW, logX, logW, cardH: Integer;
@@ -1955,7 +2242,12 @@ begin
   for i := 0 to 3 do
   begin
     Card(cx + i * (metW + 14), y, metW, 64, FTheme.Surface, 10);
-    Txt('指标', cx + i * (metW + 14) + 14, y + 10, 54, 10.5, FTheme.Muted);
+    case i of
+      0: Txt('工具数', cx + i * (metW + 14) + 14, y + 10, metW - 28, 10.5, FTheme.Muted);
+      1: Txt('HTTP 请求数', cx + i * (metW + 14) + 14, y + 10, metW - 28, 10.5, FTheme.Muted);
+      2: Txt('工具错误数', cx + i * (metW + 14) + 14, y + 10, metW - 28, 10.5, FTheme.Muted);
+      3: Txt('工具调用数', cx + i * (metW + 14) + 14, y + 10, metW - 28, 10.5, FTheme.Muted);
+    end;
     case i of
       0: Txt(IntToStr(MCP_TOOL_COUNT), cx + i * (metW + 14) + 14, y + 26, metW - 28, 18, FTheme.Text, True);
       1: if FMCPCore <> nil then Txt(IntToStr(FMCPCore.RequestCount), cx + i * (metW + 14) + 14, y + 26, metW - 28, 18, FTheme.Text, True) else Txt('0', cx + i * (metW + 14) + 14, y + 26, metW - 28, 18, FTheme.Text, True);
@@ -1963,10 +2255,10 @@ begin
       3: if FMCPCore <> nil then Txt(IntToStr(FMCPCore.ToolCallCount), cx + i * (metW + 14) + 14, y + 26, metW - 28, 18, FTheme.Text, True) else Txt('0', cx + i * (metW + 14) + 14, y + 26, metW - 28, 18, FTheme.Text, True);
     end;
     case i of
-      0: Txt('工具数', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
-      1: Txt('HTTP 请求数', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
-      2: Txt('工具错误数', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
-      3: Txt('工具调用数', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
+      0: Txt('mediakit_* 原生注册', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
+      1: Txt('本次服务累计', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
+      2: Txt('本次服务累计', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
+      3: Txt('本次服务累计', cx + i * (metW + 14) + 14, y + 46, metW - 28, 10.5, FTheme.Text2);
     end;
   end;
   y += 64 + 14;
@@ -2034,11 +2326,11 @@ end;
 procedure TMediaShell.PaintAbout;
 const
   features: array[0..5] of string = (
-    '视频转码|原生 H.264/H.265 解码与重编码，MP4 / MKV 输出',
-    '音频转码|MP3 / AAC / FLAC / Opus，声道、采样率、码率可调与批量队列',
-    '本地播放|内置播放器显示视频帧，支持播放、暂停、跳转、音量与轨道查看',
-    '流媒体推拉|RTMP / RTSP 推流、拉流录制，拉流落盘后预览',
-    '内置中继|进程内 RTMP / RTSP 服务，发布者转发与播放者分发',
+    '子进程媒体任务|转码 / 推拉流等重活由 zShell 派生的 worker 子进程执行',
+    '可选 FFmpeg 桥接|off / auto / always 三档，专用子进程驱动 ffmpeg 命令行',
+    '视频与音频转码|原生 H.264/H.265 与 MP3/AAC/FLAC/Opus，批量队列可调',
+    '本地播放与流媒体|RTMP/RTSP 推拉流、拉流落盘预览与内置中继服务',
+    'ZIPC + LingoFuse|共享内存消息队列承载跨进程 RPC：lingofuse.call',
     '原生 MCP|13 个 mediakit_* 工具，HTTP + Bearer，直连 Z-AgentHub');
 var
   cx, cy, cw, gap, cardW, cardH, i, r, y: Integer;
@@ -2050,18 +2342,16 @@ begin
   Txt('关于', cx, cy, 200, 19, FTheme.Text, True);
   cy += 38;
 
-  FSurface.FillRoundRectGradient(cx, cy, cw, 138, 16,
-    MediaMix(FTheme.Surface, FTheme.Accent, 0.22),
-    MediaMix(FTheme.Surface, FTheme.Accent2, 0.25), False);
-  FSurface.StrokeRoundRect(cx, cy, cw, 138, 16, TAlpha(FTheme.Accent, 150), 1);
-  FSurface.FillRoundRectGradient(cx + 20, cy + 20, 40, 40, 10, FTheme.Accent, FTheme.Accent2, False);
+  Card(cx, cy, cw, 138, FTheme.Surface, 12);
+  FSurface.FillRoundRect(cx, cy + 1, 4, 136, 2, FTheme.Accent);
+  FSurface.FillRoundRect(cx + 20, cy + 20, 40, 40, 10, FTheme.Accent);
   Txt('▶', cx + 30, cy + 28, 20, 18, MediaRGB(255, 255, 255), True, maCenter);
-  Txt('Z-MediaStudio 2.0', cx + 74, cy + 18, cw - 90, 22, FTheme.Text, True);
-  Txt('基于纯 Pascal 原生 Z-MediaKit 的全能媒体工作台 · 界面由 GDI+ 渲染主壳自绘',
+  Txt('Z-MediaStudio 3.0', cx + 74, cy + 18, cw - 90, 22, FTheme.Text, True);
+  Txt('基于纯 Pascal 原生 Z-MediaKit 的多进程全能媒体工作台 · 界面由 GDI+ 渲染主壳自绘',
     cx + 74, cy + 52, cw - 90, 12, FTheme.Text2, False, maLeft, True);
-  Txt('视频转换 · 音频转换 · 本地播放 · RTMP/RTSP 推拉流 · 内置中继 · 原生 MCP · 安装程序交付',
+  Txt('v3：全部重活子进程化 · ZIPC + LingoFuse · zShell 调度 · 可选 FFmpeg 桥接 · 原生 MCP',
     cx + 74, cy + 76, cw - 90, 11.5, FTheme.Accent, False, maLeft, True);
-  Txt('版本 2.0.0 · 引擎 Z-MediaKit · 许可证 GPL-3.0-or-later · 无 FFmpeg', 
+  Txt('版本 3.0.0 · 引擎 Z-MediaKit · 许可证 GPL-3.0-or-later · 全开源',
     cx + 74, cy + 102, cw - 90, 11, FTheme.Muted, False, maLeft, True);
   Inc(cy, 154);
 
@@ -2082,9 +2372,9 @@ begin
       parts[0] := Copy(parts[0], 1, Pos('|', parts[0]) - 1);
     end;
     Card(r, y, cardW, cardH, FTheme.Surface, 10);
-    FSurface.FillCircle(r + 18, y + 19, 4, FTheme.Accent);
-    Txt(parts[0], r + 30, y + 10, cardW - 44, 12.5, FTheme.Text, True, maLeft, True);
-    Txt(parts[1], r + 30, y + 31, cardW - 44, 10.8, FTheme.Text2, False, maLeft, True);
+    FSurface.FillRoundRect(r + 14, y + 14, 4, 14, 2, FTheme.Accent);
+    Txt(parts[0], r + 28, y + 10, cardW - 42, 12.5, FTheme.Text, True, maLeft, True);
+    Txt(parts[1], r + 28, y + 31, cardW - 42, 10.8, FTheme.Text2, False, maLeft, True);
   end;
   Inc(cy, 3 * (cardH + 10) + 8);
 
@@ -2101,18 +2391,22 @@ begin
   Txt('网站', cx + 16, cy + 88, 72, 11, FTheme.Muted);
   Txt('zpascal.net/capability/z-mediastudio.html', cx + 86, cy + 88, cardW - 102, 11.5, FTheme.Accent, False, maLeft, True);
   Txt('上游', cx + 16, cy + 112, 72, 11, FTheme.Muted);
-  Txt('Z-MediaKit（纯 Pascal 原生媒体引擎）', cx + 86, cy + 112, cardW - 102, 11.5, FTheme.Text2, False, maLeft, True);
+  Txt('Z-MediaKit · ZIPC · LingoFuse · zShell', cx + 86, cy + 112, cardW - 102, 11.5, FTheme.Text2, False, maLeft, True);
+  if cardH > 124 then
+  begin
+    Txt('FFmpeg 为可选外部后端（独立桥接子进程），不随安装包捆绑', cx + 16, cy + 132, cardW - 32, 10, FTheme.Muted, False, maLeft, True);
+  end;
 
   r := cx + cardW + gap;
   Card(r, cy, cardW, cardH, FTheme.Surface, 12);
   Txt('界面与架构', r + 16, cy + 12, cardW - 32, 13, FTheme.Text, True);
-  Txt('宿主：LCL 窗体 (.lfm + .pas) + PaintBox', r + 16, cy + 40, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
-  Txt('渲染：GDI+ 抗锯齿表面，六页全部自绘', r + 16, cy + 62, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
-  Txt('输入：隐藏 TEdit 覆盖编辑，系统文件对话框', r + 16, cy + 84, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
+  Txt('宿主：LCL 窗体 (.lfm + .pas) + PaintBox，GDI+ 自绘七页', r + 16, cy + 40, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
+  Txt('调度：zShell 派生子进程；ZIPC + LingoFuse 跨进程 RPC', r + 16, cy + 62, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
+  Txt('后端：Z-MediaKit 原生 worker / FFmpeg 桥接 worker', r + 16, cy + 84, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
   Txt('交付：安装程序离线安装，全开源 GPL-3.0-or-later', r + 16, cy + 106, cardW - 32, 11.5, FTheme.Text2, False, maLeft, True);
   if cardH > 124 then
   begin
-    Txt('交付形态：离线安装包，独立运行，不依赖外部媒体工具', r + 16, cy + 126, cardW - 32, 10, FTheme.Muted, False, maLeft, True);
+    Txt('设计 Tokens：MediaKitStudio.Theme + docs/DESIGN.md', r + 16, cy + 128, cardW - 32, 10, FTheme.Muted, False, maLeft, True);
   end;
 end;
 
@@ -2370,8 +2664,9 @@ begin
     1: FPage := spPlayer;
     2: begin FPage := spConvert; FConvTab := Max(0, Min(2, ATab)); end;
     3: begin FPage := spStream; FStreamTab := Max(0, Min(2, ATab)); end;
-    4: FPage := spMcp;
-    5: FPage := spAbout;
+    4: FPage := spProcess;
+    5: FPage := spMcp;
+    6: FPage := spAbout;
   else FPage := spOverview;
   end;
   Invalidate;
@@ -2445,12 +2740,24 @@ begin
       1: SetActivePage(spPlayer);
       2: SetActivePage(spConvert);
       3: SetActivePage(spStream);
-      4: SetActivePage(spMcp);
-      5: SetActivePage(spAbout);
+      4: SetActivePage(spProcess);
+      5: SetActivePage(spMcp);
+      6: SetActivePage(spAbout);
     else SetActivePage(spOverview);
     end;
     Exit;
   end;
+  if AId = 'ov_process' then begin SetActivePage(spProcess); Exit; end;
+  if AId = 'ffmpeg_mode' then
+  begin
+    if StudioFfmpegModeNorm = 'auto' then ApplyFfmpegMode('always')
+    else if StudioFfmpegModeNorm = 'always' then ApplyFfmpegMode('off')
+    else ApplyFfmpegMode('auto');
+    Exit;
+  end;
+  if AId = 'ffmode_off' then begin ApplyFfmpegMode('off'); Exit; end;
+  if AId = 'ffmode_auto' then begin ApplyFfmpegMode('auto'); Exit; end;
+  if AId = 'ffmode_always' then begin ApplyFfmpegMode('always'); Exit; end;
   if AId = 'ov_play' then begin SetActivePage(spPlayer); Exit; end;
   if AId = 'ov_video' then begin FConvTab := 0; SetActivePage(spConvert); Exit; end;
   if AId = 'ov_audio' then begin FConvTab := 1; SetActivePage(spConvert); Exit; end;
@@ -3153,7 +3460,7 @@ begin
   try
     L.Add('Z-MediaStudio UI smoke report');
     L.Add(Format('version=%s page=%d theme=%s', [StudioBuildInfo, Ord(FPage), IfV(FTheme.Dark, 'dark', 'light')]));
-    for i := 0 to 5 do
+    for i := 0 to 6 do
     begin
       SetActivePage(TShellPage(i));
       Paint(FWidth, FHeight, 0);

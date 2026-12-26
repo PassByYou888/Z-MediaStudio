@@ -3,7 +3,7 @@ object ZMediaStudioMainForm: TMediaKitStudioMainForm
   Top = 30
   ClientHeight = 940
   ClientWidth = 1480
-  Caption = 'Z-MediaStudio 2.0 - Z-MediaKit 全能媒体工作台'
+  Caption = 'Z-MediaStudio 3.0 - ZIPC 多进程媒体工作台'
   Color = clBlack
   DoubleBuffered = True
   Font.Charset = DEFAULT_CHARSET
