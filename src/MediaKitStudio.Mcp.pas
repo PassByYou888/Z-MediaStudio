@@ -21,7 +21,7 @@ const
   MCP_SERVER_NAME = 'zmediastudio-mcp';
   MCP_SERVER_TITLE = 'Z-MediaStudio';
   MCP_PROTOCOL_VERSION = '2025-06-18';
-  MCP_STUDIO_VERSION = '1.0.0';
+  MCP_STUDIO_VERSION = '1.1.0';
   MCP_TOOL_COUNT = 7;
 
 type

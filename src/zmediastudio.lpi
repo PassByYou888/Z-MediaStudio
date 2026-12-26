@@ -102,6 +102,10 @@
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
+                <Filename Value="MediaKitStudio.Batch.pas"/>
+                <IsPartOfProject Value="True"/>
+            </Unit>
+            <Unit>
                 <Filename Value="MediaKitStudio.Mcp.pas"/>
                 <IsPartOfProject Value="True"/>
             </Unit>
