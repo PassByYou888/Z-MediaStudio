@@ -1,0 +1,31 @@
+# Z-MediaStudio
+
+> Z-MediaStudio is the desktop-tool extension of the pure-Pascal multimedia engine Z-MediaKit (https://github.com/PassByYou888/Z-MediaKit). One functional entity (engine), two interfaces: an LCL desktop UI for humans and a native MCP server (MCP 2025-06-18, Streamable HTTP + stdio) for agents, directly registrable in Z-AgentHub.
+
+## What it does
+
+- Media probe: format sniffing (extension + magic) and MP4/MKV/FLAC track parsing (codec, resolution, sample rate, channels, duration)
+- Raw-stream mux: H.264/H.265 Annex-B video + raw audio (MP3/AAC ADTS/FLAC/Opus, auto-detect) -> MP4 / MKV / FLAC
+- Container demux: MP4/MKV/FLAC -> Annex-B video + raw audio
+- Audio transcode: WAV/MP3/AAC ADTS/FLAC/Opus/MP4/MKV audio track -> MP3 / AAC / FLAC / Opus (Opus fixed 48000 Hz, max 2 channels)
+- Demo generation: synthesized color bars + 440 Hz tone encoded through TContainerEncoder
+- Format center: 11 format profiles and capability matrix
+
+## Interfaces
+
+- GUI (Windows x64, LCL, .lfm+.pas): 4 tabs — 1 Media Probe, 2 Mux & Demux, 3 Audio Transcode, 4 MCP API & Z-AgentHub; light/dark themes; About dialog
+- CLI: zmediastudio.exe --help (--smoke, --probe, --format-center, --mux, --demux, --transcode, --gen-demo, --mcp-http, --mcp-stdio)
+- MCP: POST /mcp, GET /health, OPTIONS 204; Bearer token; serverName zmediastudio-mcp; 7 tools:
+  mediakit_ping, mediakit_probe, mediakit_format_center, mediakit_mux_raw, mediakit_demux, mediakit_transcode_audio, mediakit_generate_demo
+- Z-AgentHub: add sources.mcp_servers entry {id: zmediastudio, transport: http, url: http://127.0.0.1:19921/mcp, headers: {Authorization: Bearer mediastudio-demo-token}, risk: write}; tools appear as mcp__zmediastudio__mediakit_*
+
+## Build / verify
+
+- Build: pmmake.exe pmmake.pms --build --mode=Release -> bin\zmediastudio.exe (Lazarus 4.8, FPC 3.2.2)
+- Verification: --smoke 21/21 PASS; --ui-smoke 10/10 PASS; scripts/test-mcp-agenthub.ps1 23/23 PASS
+- Screenshots: docs/screenshots/01..10_*.png (light/dark, 4 pages + About)
+
+## License
+
+GPL-3.0-or-later (inherits Z-MediaKit). Third-party notices: THIRD_PARTY_NOTICES.md, LICENSES/.
+No FFmpeg, no telemetry, no network access except local loopback MCP listener.
