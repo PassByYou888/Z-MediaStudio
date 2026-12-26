@@ -7,20 +7,39 @@ program zmediastudio;
 {$mode objfpc}{$H+}
 
 uses
-  Interfaces, Forms, SysUtils,
-  MediaKitStudio.Cli, MediaKitStudio.Main, MediaKitStudio.About;
+  Interfaces, Forms, SysUtils, Classes,
+  MediaKitStudio.Cli, MediaKitStudio.Main;
 
 var
   code: Integer;
+  E: Exception;
+  L: TStringList;
 begin
   if WantsCli then
   begin
     code := RunCli;
     Halt(code);
   end;
-  Application.Scaled := False;
-  Application.Initialize;
-  Application.Title := 'Z-MediaStudio';
-  Application.CreateForm(TMediaKitStudioMainForm, ZMediaStudioMainForm);
-  Application.Run;
+  try
+    Application.Scaled := False;
+    Application.Initialize;
+    Application.Title := 'Z-MediaStudio';
+    Application.CreateForm(TMediaKitStudioMainForm, ZMediaStudioMainForm);
+    Application.Run;
+  except
+    on E: Exception do
+    begin
+      try
+        L := TStringList.Create;
+        try
+          L.Add(E.ClassName + ': ' + E.Message);
+          L.SaveToFile(ExtractFilePath(ParamStr(0)) + 'zmediastudio.err.txt');
+        finally
+          L.Free;
+        end;
+      except
+      end;
+      raise;
+    end;
+  end;
 end.

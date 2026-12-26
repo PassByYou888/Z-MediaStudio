@@ -18,21 +18,17 @@ uses
   SysUtils, Classes, Math,
   MediaKit.Container.Types, MediaKit.Container, MediaKit.Container.Encode,
   MediaKit.FormatCenter, Z.Core, Z.MemoryRaster, Z.MiniAudio.Types,
-  MediaKitStudio.Audio;
+  MediaKitStudio.Types, MediaKitStudio.Audio;
 
 const
   C_STUDIO_NAME = 'Z-MediaStudio';
-  C_STUDIO_VERSION = '1.1.0';
+  C_STUDIO_VERSION = '2.0.0';
   C_STUDIO_ENGINE = 'Z-MediaKit';
 
 type
-  TStudioOutcome = record
-    Ok: Boolean;
-    Summary: string;
-    Detail: string;
-    OutputFile: string;
-    OutputBytes: Int64;
-  end;
+  TStudioOutcome = MediaKitStudio.Types.TStudioOutcome;
+  TStudioProgressProc = MediaKitStudio.Types.TStudioProgressProc;
+  TStudioLogProc = MediaKitStudio.Types.TStudioLogProc;
 
 function InitOutcome(const ASummary: string = ''): TStudioOutcome;
 function StudioBuildInfo: string;
@@ -57,10 +53,22 @@ procedure OpDemux(const AInputFile, AOutputVideoFile, AOutputAudioFile: string;
   out R: TStudioOutcome);
 procedure OpTranscodeAudio(const AInputFile, AOutputFile, ACodecStr, AContainerStr: string;
   ASampleRate, AChannels, ABitrateKbps: Integer; out R: TStudioOutcome);
+procedure OpTranscodeVideo(const AInputFile, AOutputFile, AFormatStr, AVideoCodecStr,
+  AAudioCodecStr: string; AQuality, ABitrateKbps: Integer;
+  AProgress: TStudioProgressProc; ACancel: PBoolean; out R: TStudioOutcome);
 procedure OpGenerateDemo(const AOutputFile, AFormatStr, ACodecStr, AAudioCodecStr: string;
   AWidth, AHeight, AFrames, AFPS, AQParam: Integer; out R: TStudioOutcome);
+procedure OpStreamPush(const AProtocol, AUrl, AInputFile: string;
+  ARealtime: Boolean; ATimeoutMs: Integer; AProgress: TStudioProgressProc;
+  ALog: TStudioLogProc; ACancel: PBoolean; out R: TStudioOutcome);
+procedure OpStreamPull(const AProtocol, AUrl, AOutputFile: string;
+  ADurationSeconds, ATimeoutMs: Integer; AProgress: TStudioProgressProc;
+  ALog: TStudioLogProc; ACancel: PBoolean; out R: TStudioOutcome);
 
 implementation
+
+uses
+  MediaKitStudio.Video, MediaKitStudio.Stream;
 
 function InitOutcome(const ASummary: string): TStudioOutcome;
 begin
@@ -543,6 +551,33 @@ begin
   R.OutputBytes := FileSizeOf(AOutputFile);
 end;
 
+procedure OpTranscodeVideo(const AInputFile, AOutputFile, AFormatStr, AVideoCodecStr,
+  AAudioCodecStr: string; AQuality, ABitrateKbps: Integer;
+  AProgress: TStudioProgressProc; ACancel: PBoolean; out R: TStudioOutcome);
+var
+  outR: TStudioOutcome;
+begin
+  R := InitOutcome;
+  if not FileExists(AInputFile) then
+  begin
+    R.Summary := '输入视频文件不存在: ' + AInputFile;
+    Exit;
+  end;
+  if not VideoTranscodeFile(AInputFile, AOutputFile, AFormatStr, AVideoCodecStr,
+    AAudioCodecStr, AQuality, ABitrateKbps, AProgress, ACancel, outR) then
+  begin
+    R.Summary := outR.Summary;
+    R.Detail := outR.Detail;
+    R.OutputFile := AOutputFile;
+    Exit;
+  end;
+  R.Ok := True;
+  R.Summary := outR.Summary;
+  R.Detail := outR.Detail;
+  R.OutputFile := AOutputFile;
+  R.OutputBytes := FileSizeOf(AOutputFile);
+end;
+
 { ---- synthetic sample generator (same recipe as Z-MediaKit demo media) ---- }
 
 procedure FillFramePattern(Raster: TMRaster; AWidth, AHeight, AIndex: Integer);
@@ -737,6 +772,49 @@ begin
     Format('size=%dx%d frames=%d fps=%d qparam=%d', [AWidth, AHeight, AFrames, AFPS, AQParam]) + #10 +
     'output=' + AOutputFile + #10 +
     Format('output_bytes=%d', [R.OutputBytes]);
+end;
+
+procedure OpStreamPush(const AProtocol, AUrl, AInputFile: string;
+  ARealtime: Boolean; ATimeoutMs: Integer; AProgress: TStudioProgressProc;
+  ALog: TStudioLogProc; ACancel: PBoolean; out R: TStudioOutcome);
+var
+  proto: TStudioStreamProtocol;
+  outR: TStudioOutcome;
+begin
+  R := InitOutcome;
+  if not ParseStreamProtocol(AProtocol, proto) then
+  begin
+    R.Summary := '不支持的流协议: ' + AProtocol + '（支持 rtmp / rtsp）';
+    Exit;
+  end;
+  if not FileExists(AInputFile) then
+  begin
+    R.Summary := '推流输入文件不存在: ' + AInputFile;
+    Exit;
+  end;
+  if StreamPushFile(proto, AUrl, AInputFile, ARealtime, ATimeoutMs,
+    AProgress, ALog, ACancel, outR) then
+    R := outR
+  else
+    R := outR;
+end;
+
+procedure OpStreamPull(const AProtocol, AUrl, AOutputFile: string;
+  ADurationSeconds, ATimeoutMs: Integer; AProgress: TStudioProgressProc;
+  ALog: TStudioLogProc; ACancel: PBoolean; out R: TStudioOutcome);
+var
+  proto: TStudioStreamProtocol;
+  outR: TStudioOutcome;
+begin
+  R := InitOutcome;
+  if not ParseStreamProtocol(AProtocol, proto) then
+  begin
+    R.Summary := '不支持的流协议: ' + AProtocol + '（支持 rtmp / rtsp）';
+    Exit;
+  end;
+  StreamPullToFile(proto, AUrl, AOutputFile, ADurationSeconds, ATimeoutMs,
+    AProgress, ALog, ACancel, outR);
+  R := outR;
 end;
 
 end.

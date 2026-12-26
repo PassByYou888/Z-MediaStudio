@@ -467,6 +467,7 @@ begin
   FClusterTsMs := 0;
   FClusterBlocks := 0;
   FCues := nil;
+  FBegun := False;
 end;
 
 function TMKVWriter.DoBeginFile: Boolean;
@@ -622,6 +623,7 @@ begin
     finally
       tracksPayload.Free;
     end;
+    FBegun := True;
     Result := True;
   except
     on E: Core_Exception do

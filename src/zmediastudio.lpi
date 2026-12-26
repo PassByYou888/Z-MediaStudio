@@ -86,7 +86,7 @@
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
-                <Filename Value="MediaKitStudio.Theme.pas"/>
+                <Filename Value="MediaKitStudio.Types.pas"/>
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
@@ -98,11 +98,23 @@
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
-                <Filename Value="MediaKitStudio.Core.pas"/>
+                <Filename Value="MediaKitStudio.Video.pas"/>
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
-                <Filename Value="MediaKitStudio.Batch.pas"/>
+                <Filename Value="MediaKitStudio.Stream.pas"/>
+                <IsPartOfProject Value="True"/>
+            </Unit>
+            <Unit>
+                <Filename Value="MediaKitStudio.Playback.pas"/>
+                <IsPartOfProject Value="True"/>
+            </Unit>
+            <Unit>
+                <Filename Value="MediaKitStudio.Tasks.pas"/>
+                <IsPartOfProject Value="True"/>
+            </Unit>
+            <Unit>
+                <Filename Value="MediaKitStudio.Core.pas"/>
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
@@ -114,10 +126,15 @@
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
-                <Filename Value="MediaKitStudio.About.pas"/>
-                <ComponentName Value="AboutForm"/>
-                <HasResources Value="True"/>
-                <ResourceBaseClass Value="Form"/>
+                <Filename Value="MediaKitStudio.GdiPlus.pas"/>
+                <IsPartOfProject Value="True"/>
+            </Unit>
+            <Unit>
+                <Filename Value="MediaKitStudio.Render.pas"/>
+                <IsPartOfProject Value="True"/>
+            </Unit>
+            <Unit>
+                <Filename Value="MediaKitStudio.Shell.pas"/>
                 <IsPartOfProject Value="True"/>
             </Unit>
             <Unit>
