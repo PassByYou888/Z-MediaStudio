@@ -1,6 +1,6 @@
 # Z-MediaStudio
 
-> **Z-Family Open Source Navigation**: This project belongs to the Z-family open-source ecosystem. Overview & downloads [zpascal.net](https://zpascal.net/) · Engine [Z-MediaKit](https://github.com/PassByYou888/Z-MediaKit) · Agent hub [Z-AgentHub](https://github.com/PassByYou888/Z-AgentHub) · Desktop workbench [Z-Studio](https://zpascal.net/zstudio.html) · GitHub [@PassByYou888](https://github.com/PassByYou888) · Mirror [Gitee](https://gitee.com/PassByYou888/Z-MediaStudio) · [Issues](https://github.com/PassByYou888/Z-MediaStudio/issues)
+> **Z-Family Open Source Navigation**: This project belongs to the Z-family open-source ecosystem. Capability page [Z-MediaStudio capability](https://zpascal.net/capability/z-mediastudio.html) · Overview & downloads [zpascal.net](https://zpascal.net/) · Engine [Z-MediaKit](https://github.com/PassByYou888/Z-MediaKit) · Agent hub [Z-AgentHub](https://github.com/PassByYou888/Z-AgentHub) · Desktop workbench [Z-Studio](https://zpascal.net/zstudio.html) · GitHub [@PassByYou888](https://github.com/PassByYou888) · Mirror [Gitee](https://gitee.com/passbyyou888/Z-MediaStudio) · [Issues](https://github.com/PassByYou888/Z-MediaStudio/issues)
 
 > English version: [README_en.md](README_en.md) | 中文版：[README.md](README.md)
 
@@ -9,20 +9,20 @@
 In one sentence: **there is only one functional entity (the Z-MediaKit engine); it has two faces — a UI for humans and an MCP API for agents.**
 
 | Capability | Human entry | Agent entry |
-|------------|-------------|-------------|
-| Media probe (format sniffing + track parsing) | Tab 1 Media Probe | `mediakit_probe` |
-| Raw-stream mux (H.264/H.265 + audio → MP4/MKV) | Tab 2 Mux & Demux | `mediakit_mux_raw` |
-| Container demux (MP4/MKV/FLAC → raw streams) | Tab 2 Mux & Demux | `mediakit_demux` |
-| Audio transcode (MP3/AAC/FLAC/Opus) | Tab 3 Audio Transcode | `mediakit_transcode_audio` |
+|---|---|---|
+| Media probe (format + tracks) | Tab 1 Media Probe | `mediakit_probe` |
+| Raw-stream mux (H.264/H.265 + audio) | Tab 2 Mux & Demux | `mediakit_mux_raw` |
+| Container demux (MP4/MKV/FLAC) | Tab 2 Mux & Demux | `mediakit_demux` |
+| Audio transcode + batch queue | Tab 3 Audio Transcode | `mediakit_transcode_audio` |
 | Format & capability matrix | CLI `--format-center` | `mediakit_format_center` |
-| Demo clip direct encode (color bars + tone) | Menu "Generate demo clip" | `mediakit_generate_demo` |
+| Demo clip direct encode | Menu "Generate demo clip" | `mediakit_generate_demo` |
 | Service ping | Tab 4 status line | `mediakit_ping` |
 
-- `src/`: Z-MediaStudio itself — LCL UI (paired `.lfm` + `.pas`), core wrapper, MCP server and CLI (10 units + 2 forms)
+- `src/`: Z-MediaStudio itself — LCL UI (paired `.lfm` + `.pas`), core wrapper, MCP server and CLI (11 units + 2 forms)
 - `mediakit/`: 9 engine units copied verbatim from Z-MediaKit (MP4/MKV/FLAC containers, codec scheduling, direct encoder, format center)
 - `dep/`: dependency closure copied verbatim from Z-MediaKit (492 files: Z core libs, H.264/H.265, MP3/AAC/FLAC/Opus, MiniAudio, Z.Json, …)
 - `integrations/z-agenthub/`: ready-to-use Z-AgentHub integration config
-- `scripts/`: end-to-end MCP + Z-AgentHub test script (23 assertions)
+- `scripts/`: end-to-end MCP + Z-AgentHub test script (23 assertions) and real-agent call demo script
 - `docs/`: UI design, architecture, MCP API, verification report and 10 real screenshots
 - License: **GPL-3.0-or-later** (same as Z-MediaKit; third-party notices in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md))
 - Chinese docs: [`README.md`](README.md) · AI-oriented summary: [`llms.txt`](llms.txt) · Platform support: [`PLATFORM_COMPATIBILITY.md`](PLATFORM_COMPATIBILITY.md)
@@ -41,7 +41,7 @@ All screenshots are captured by the application itself (`--demo-shot` / `--about
 
 ![Mux & demux light](docs/screenshots/02_mux_demux_light.png)
 
-**Tab 3 · Audio Transcode (light)** — target codec / container / sample rate / channels / bitrate and result log.
+**Tab 3 · Audio Transcode (light)** — target codec / container / sample rate / channels / bitrate, batch queue panel (job grid, progress bar, start/cancel/clear) and result log.
 
 ![Audio transcode light](docs/screenshots/03_transcode_audio_light.png)
 
@@ -87,12 +87,12 @@ Menu bar: **File** (Open media and probe / Generate demo clip and probe / Exit) 
 
 1. **Media Probe** — pick a file, click Start Probe. The track grid lists type, codec, resolution, sample rate, channels, duration; the report pane explains format detection and container details. With no sample at hand, click "Demo clip": the built-in synthesizer directly encodes an MP4 with color bars + 440 Hz tone and probes it.
 2. **Mux & Demux** — mux: H.264/H.265 Annex-B video, raw audio, output file, container (MP4/MKV/FLAC), audio codec (auto / MP3 / AAC / FLAC / Opus), frame rate (`30` or `30000/1001`). demux: input container and output paths for video/audio raw streams. The log pane appends every step.
-3. **Audio Transcode** — input WAV / MP3 / AAC ADTS / FLAC / Opus / audio track inside MP4/MKV; choose target codec, container (auto: FLAC→flac, Opus→mkv, else→mp4), sample rate, channels, bitrate. The result line reports source samples and target format/rate/channels/bitrate/output bytes.
+3. **Audio Transcode** — input WAV / MP3 / AAC ADTS / FLAC / Opus / audio track inside MP4/MKV; choose target codec, container (auto: FLAC→flac, Opus→mkv, else→mp4), sample rate, channels, bitrate. The result line reports source samples and target format/rate/channels/bitrate/output bytes. For batches, use "Add to queue" or "Batch add…" then "Start queue": jobs run one by one on a background thread with a live progress bar and per-row status (pending / transcoding / done / failed / cancelled). "Cancel queue" stops after the current job and skips the rest; "Clear queue" removes pending jobs when idle.
 4. **MCP API · Z-AgentHub** — default `127.0.0.1:19931`, token `mediastudio-demo-token` (editable, local use only). Click "Start MCP server"; the status line shows request / tool-call counters, the left grid lists the 7 MCP tools, the right pane shows the live request log. Put the endpoint and token into Z-AgentHub's config (section 4) and agents can call it.
 
 Notes:
 
-- Work runs synchronously inside button handlers; the window may briefly appear busy on long jobs. No extra modal dialogs.
+- Single transcode/mux/demux calls run synchronously inside button handlers, so the window may briefly appear busy on long jobs. The audio batch queue runs on a background thread with progress and cancel support.
 - Theme toggle applies to both forms immediately. In dark mode the `TPageControl` tab strip and `TMemo` scrollbars stay system-light because Win32 draws them natively (see `docs/UI_DESIGN.md`).
 - Nothing is written to the registry; closing the main form stops the MCP server automatically.
 
@@ -141,6 +141,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-mcp-agenthub.ps
 
 The script starts Z-MediaStudio MCP and Z-AgentHub itself and asserts 23 checkpoints. Latest raw output: [`docs/verification_e2e_agenthub_raw.txt`](docs/verification_e2e_agenthub_raw.txt).
 
+### 4.4 Real-agent call demo
+
+[`scripts/demo-agent-call.ps1`](scripts/demo-agent-call.ps1) drives a Z-AgentHub agent backed by an OpenAI-compatible local model; the agent discovers and calls `mediakit_generate_demo` and `mediakit_probe` to create and inspect an MP4 clip. The recorded run finished `succeeded` with 2 tool calls and a consistent 2-track result. Topology, result and reproduction command: [`docs/agent_demo.md`](docs/agent_demo.md); sanitized task JSON: [`docs/agent_call_demo_raw.txt`](docs/agent_call_demo_raw.txt).
+
 ---
 
 ## 5. Command line
@@ -167,8 +171,9 @@ CLI modes:
 | Suite | Assertions | Result | Raw output |
 |-------|------------|--------|------------|
 | CLI / engine smoke | 21 | 21 / 21 PASS | `verification_smoke_raw.txt` |
-| UI smoke (real UI + MCP) | 10 | 10 / 10 PASS | `verification_ui_smoke_raw.txt` |
+| UI smoke (real UI + MCP) | 15 | 15 / 15 PASS | `verification_ui_smoke_raw.txt` |
 | MCP + Z-AgentHub end-to-end | 23 | 23 / 23 PASS | `verification_e2e_agenthub_raw.txt` |
+| Real-agent call demo | 2 tool calls | succeeded | `agent_call_demo_raw.txt` |
 
 Raw outputs live in `docs/`; reproduction steps: [`docs/verification.md`](docs/verification.md).
 

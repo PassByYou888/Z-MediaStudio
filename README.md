@@ -1,6 +1,6 @@
 # Z-MediaStudio
 
-> **Z 系开源项目导航**：本项目属于 Z 系开源生态。能力与下载总览 [zpascal.net](https://zpascal.net/) · 引擎仓库 [Z-MediaKit](https://github.com/PassByYou888/Z-MediaKit) · 智能体中枢 [Z-AgentHub](https://github.com/PassByYou888/Z-AgentHub) · 桌面工作台 [Z-Studio](https://zpascal.net/zstudio.html) · 开源主页 [GitHub @PassByYou888](https://github.com/PassByYou888) · 镜像 [Gitee](https://gitee.com/PassByYou888/Z-MediaStudio) · 问题反馈 [Issues](https://github.com/PassByYou888/Z-MediaStudio/issues)
+> **Z 系开源项目导航**：本项目属于 Z 系开源生态。能力详情页 [Z-MediaStudio 能力页](https://zpascal.net/capability/z-mediastudio.html) · 能力与下载总览 [zpascal.net](https://zpascal.net/) · 引擎仓库 [Z-MediaKit](https://github.com/PassByYou888/Z-MediaKit) · 智能体中枢 [Z-AgentHub](https://github.com/PassByYou888/Z-AgentHub) · 桌面工作台 [Z-Studio](https://zpascal.net/zstudio.html) · 开源主页 [GitHub @PassByYou888](https://github.com/PassByYou888) · 镜像 [Gitee](https://gitee.com/PassByYou888/Z-MediaStudio) · 问题反馈 [Issues](https://github.com/PassByYou888/Z-MediaStudio/issues)
 
 > 中文版：[README.md](README.md) | English version: [README_en.md](README_en.md)
 
@@ -11,20 +11,20 @@
 一句话：**功能实体只有一个（Z-MediaKit 引擎），对外有两张脸——给人看的 UI，给智能体用的 MCP API。**
 
 | 能力 | 人类入口 | 智能体入口 |
-|------|----------|------------|
-| 媒体探测（格式识别 + 轨道解析） | ① 媒体探测 | `mediakit_probe` |
-| 裸流封装（H.264/H.265 + 音频 → MP4/MKV/FLAC） | ② 封装与解封装 | `mediakit_mux_raw` |
-| 容器解封装（MP4/MKV/FLAC → 裸流） | ② 封装与解封装 | `mediakit_demux` |
-| 音频转码（MP3/AAC/FLAC/Opus） | ③ 音频转码 | `mediakit_transcode_audio` |
+|---|---|---|
+| 媒体探测（格式 + 轨道解析） | ① 媒体探测 | `mediakit_probe` |
+| 裸流封装（H.264/H.265 + 音频） | ② 封装与解封装 | `mediakit_mux_raw` |
+| 容器解封装（MP4/MKV/FLAC） | ② 封装与解封装 | `mediakit_demux` |
+| 音频转码与批量队列 | ③ 音频转码 | `mediakit_transcode_audio` |
 | 格式与能力矩阵 | CLI `--format-center` | `mediakit_format_center` |
-| 演示样片直编（彩条 + 440Hz 正弦音） | 菜单「生成演示样片并探测」 | `mediakit_generate_demo` |
+| 演示样片直编（彩条 + 440Hz） | 菜单「生成演示样片并探测」 | `mediakit_generate_demo` |
 | 服务探活 | ④ 状态行 | `mediakit_ping` |
 
-- `src/`：Z-MediaStudio 本体，LCL 界面（`.lfm` + `.pas` 成对）、核心封装、MCP 服务与 CLI，共 10 个单元 + 2 个窗体
+- `src/`：Z-MediaStudio 本体，LCL 界面（`.lfm` + `.pas` 成对）、核心封装、MCP 服务与 CLI，共 11 个单元 + 2 个窗体
 - `mediakit/`：从 Z-MediaKit 原样复制的 9 个引擎单元（容器 MP4 / MKV / FLAC、编解码调度、直编管线、格式中心）
 - `dep/`：从 Z-MediaKit 原样复制的 Z 系依赖闭包（492 个文件：Z 基础库、H.264/H.265、MP3/AAC/FLAC/Opus、MiniAudio、Z.Json 等）
 - `integrations/z-agenthub/`：Z-AgentHub 预置接入配置示例
-- `scripts/`：MCP + Z-AgentHub 端到端联调脚本（23 项断言）
+- `scripts/`：MCP + Z-AgentHub 端到端联调脚本（23 项断言）与真实智能体调用演示脚本
 - `docs/`：界面设计、架构、MCP API、验证报告与 10 张实机截图
 - 许可：**GPL-3.0-or-later**（与 Z-MediaKit 一致；第三方组件归属见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)）
 - 英文文档：[`README_en.md`](README_en.md) · 面向 AI 的摘要：[`llms.txt`](llms.txt) · 平台兼容：[`PLATFORM_COMPATIBILITY.md`](PLATFORM_COMPATIBILITY.md)
@@ -41,7 +41,7 @@
 
 ![封装与解封装 · 浅色](docs/screenshots/02_mux_demux_light.png)
 
-**③ 音频转码**（浅色）：目标编码 / 输出容器 / 采样率 / 声道 / 码率，下方为转码结果日志。
+**③ 音频转码**（浅色）：目标编码 / 输出容器 / 采样率 / 声道 / 码率，批量转码队列面板（任务表、进度条、开始/取消/清空），下方为转码结果日志。
 
 ![音频转码 · 浅色](docs/screenshots/03_transcode_audio_light.png)
 
@@ -93,12 +93,12 @@ pmmake pmmake.pms --build --mode=Release   # pmmake 需在 PATH 中（Pascal Mak
 
 1. **媒体探测**：点「浏览…」选文件（或直接粘贴路径）→「开始探测」。轨道表列出每条轨道的类型、编码、分辨率、采样率、声道、时长；右侧「探测报告」给出格式识别依据与容器详情。没有素材时点「演示样片」，程序会用内置合成器直编一段 MP4 并立即探测它。
 2. **封装与解封装**：封装区填视频裸流（H.264/H.265 Annex-B）、音频裸流、输出文件、容器（MP4/MKV/FLAC）、音频编码（自动识别 / MP3 / AAC / FLAC / Opus）、帧率（`30` 或 `30000/1001`）→「开始封装」；解封装区填输入容器与视频/音频裸流输出路径 →「开始解封装」。执行日志在下方实时追加。
-3. **音频转码**：输入音频（WAV / MP3 / AAC ADTS / FLAC / Opus / MP4 / MKV 内音轨），选目标编码、输出容器（默认自动：FLAC→flac、Opus→mkv、其余→mp4）、采样率、声道、码率 →「开始转码」。结果日志写明源格式与样本数、目标格式、采样率、声道、码率与输出字节数。
+3. **音频转码**：输入音频（WAV / MP3 / AAC ADTS / FLAC / Opus / MP4 / MKV 内音轨），选目标编码、输出容器（默认自动：FLAC→flac、Opus→mkv、其余→mp4）、采样率、声道、码率 →「开始转码」。结果日志写明源格式与样本数、目标格式、采样率、声道、码率与输出字节数。需要批量处理时点「加入队列」或「批量添加…」把多个文件加入队列，再点「开始队列」在后台逐个转码：进度条与任务表实时刷新，每行显示等待中/转码中…/完成/失败/已取消；「取消队列」在当前任务完成后停止并跳过剩余任务，「清空队列」用于清理未运行的任务。
 4. **MCP API · Z-AgentHub**：默认监听 `127.0.0.1:19931`，Token `mediastudio-demo-token`（可在界面改成自己的，但建议仅本机使用）。点「启动 MCP 服务」→ 状态行显示运行中与请求/工具调用计数；左侧列出 7 个 MCP 工具，右侧是实时请求日志。把该端点与 Token 写进 Z-AgentHub 配置即可让智能体调用，详见第 4 节。
 
 界面要点：
 
-- 所有耗时操作在按钮回调内同步执行并在完成后刷新日志与状态栏，不弹额外对话框；长任务期间窗口可能短暂无响应，属正常。
+- 单次转码/封装/解封装在按钮回调内同步执行，长任务期间窗口可能短暂无响应；音频批量转码队列在后台线程执行，不阻塞界面并支持取消。
 - 主题切换立即生效并作用于两扇窗体的全部可控配色；深色下 `TPageControl` 标签条与 `TMemo` 滚动条由 Win32 原生绘制保持系统色，其它区域全黑（见 `docs/UI_DESIGN.md` 已知限制）。
 - 程序不保存任何配置到注册表；关闭主窗口时会自动停止 MCP 服务。
 
@@ -151,6 +151,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-mcp-agenthub.ps
 
 脚本会自己起 Z-MediaStudio MCP 服务与 Z-AgentHub，逐项断言 23 个检查点（鉴权、initialize、tools/list、畸形 JSON、stdio、经 Hub 调工具等），最新一次真实输出见 [`docs/verification_e2e_agenthub_raw.txt`](docs/verification_e2e_agenthub_raw.txt)。
 
+### 4.4 真实智能体调用演示
+
+[`scripts/demo-agent-call.ps1`](scripts/demo-agent-call.ps1) 用本机 OpenAI 兼容模型驱动 Z-AgentHub 智能体，自动发现并调用 `mediakit_generate_demo` 与 `mediakit_probe` 生成并探测 MP4 样片；本次实测任务 `succeeded`（2 次工具调用、2 轨结果一致）。拓扑、结果与复现命令见 [`docs/agent_demo.md`](docs/agent_demo.md)，已脱敏的完整任务 JSON 见 [`docs/agent_call_demo_raw.txt`](docs/agent_call_demo_raw.txt)。
+
 ---
 
 ## 5. 命令行（自动化 / 排障）
@@ -177,8 +181,9 @@ CLI modes:
 | 验证 | 断言数 | 结果 | 原始输出 |
 |------|--------|------|----------|
 | CLI / 引擎冒烟 | 21 | 21 / 21 PASS | `verification_smoke_raw.txt` |
-| 界面冒烟（真实界面 + MCP） | 10 | 10 / 10 PASS | `verification_ui_smoke_raw.txt` |
+| 界面冒烟（真实界面 + MCP） | 15 | 15 / 15 PASS | `verification_ui_smoke_raw.txt` |
 | MCP + Z-AgentHub 端到端 | 23 | 23 / 23 PASS | `verification_e2e_agenthub_raw.txt` |
+| 真实智能体调用演示 | 2 工具调用 | succeeded | `agent_call_demo_raw.txt` |
 
 原始输出均位于 `docs/` 目录；复现步骤见 [`docs/verification.md`](docs/verification.md)。
 
