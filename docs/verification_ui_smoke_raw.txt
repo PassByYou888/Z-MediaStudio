@@ -1,0 +1,13 @@
+checks=10
+PASS  four tabs in PageMain
+PASS  probe track grid filled by real probe
+PASS  probe memo has report text
+PASS  convert log has demux + mux entries
+PASS  audio log has transcode result
+PASS  mcp tools grid lists 7 tools
+PASS  mcp server started
+PASS  mcp log contains initialize + tools/call
+PASS  theme toggle changes form color
+PASS  theme toggle returns to original color
+failed=0
+RESULT: PASS
