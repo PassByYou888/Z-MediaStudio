@@ -1,5 +1,5 @@
 param(
-  [string]$Version = '2.0.0',
+  [string]$Version = '3.0.0',
   [string]$Repo = (Split-Path -Parent $PSScriptRoot),
   [string]$Builder = $env:ZMS_INSTALLER_BUILDER
 )
@@ -15,6 +15,10 @@ if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Re
 New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
 
 Copy-Item -LiteralPath $exe -Destination (Join-Path $stageRoot 'zmediastudio.exe')
+# v3 多进程总线必需：ZIPC 原生桥接 DLL（与 exe 同目录）
+$zipDll = Join-Path $Repo 'bin\z_ipc_64.dll'
+if (-not (Test-Path -LiteralPath $zipDll)) { throw "Missing ZIPC dll: $zipDll" }
+Copy-Item -LiteralPath $zipDll -Destination (Join-Path $stageRoot 'z_ipc_64.dll')
 foreach ($name in @('README.md','README_en.md','LICENSE','THIRD_PARTY_NOTICES.md','PLATFORM_COMPATIBILITY.md','llms.txt')) {
   Copy-Item -LiteralPath (Join-Path $Repo $name) -Destination $stageRoot
 }
@@ -53,16 +57,17 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($setupDir, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 Copy-Item -LiteralPath $exe -Destination (Join-Path $Repo 'dist\zmediastudio.exe') -Force
+Copy-Item -LiteralPath $zipDll -Destination (Join-Path $Repo 'dist\z_ipc_64.dll') -Force
 
 $sums = @()
-foreach ($f in @((Join-Path $Repo 'dist\zmediastudio.exe'), $zip)) {
+foreach ($f in @((Join-Path $Repo 'dist\zmediastudio.exe'), (Join-Path $Repo 'dist\z_ipc_64.dll'), $zip)) {
   $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
   $sums += "$h  $(Split-Path $f -Leaf)"
 }
 # keep older version archive lines, replace current lines
 $sumFile = Join-Path $Repo 'dist\SHA256SUMS.txt'
 $old = if (Test-Path -LiteralPath $sumFile) { Get-Content -LiteralPath $sumFile } else { @() }
-$keep = $old | Where-Object { $_ -notmatch 'zmediastudio\.exe$' -and $_ -notmatch [regex]::Escape("Z-MediaStudio-Setup-$Version-win64.zip") }
+$keep = $old | Where-Object { $_ -notmatch 'zmediastudio\.exe$' -and $_ -notmatch 'z_ipc_64\.dll$' -and $_ -notmatch [regex]::Escape("Z-MediaStudio-Setup-$Version-win64.zip") }
 Set-Content -LiteralPath $sumFile -Value (@($sums) + $keep) -Encoding UTF8
 
 $files = (Get-ChildItem -LiteralPath $stageRoot -Recurse -File).Count
