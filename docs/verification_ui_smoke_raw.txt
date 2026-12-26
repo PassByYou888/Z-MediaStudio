@@ -1,9 +1,14 @@
-checks=10
+checks=15
 PASS  four tabs in PageMain
 PASS  probe track grid filled by real probe
 PASS  probe memo has report text
 PASS  convert log has demux + mux entries
 PASS  audio log has transcode result
+PASS  batch queue grid lists 2 jobs
+PASS  batch queue progress 100 percent + 2 done
+PASS  audio log contains batch summary
+PASS  queue status label reports result
+PASS  batch cancel skips pending jobs
 PASS  mcp tools grid lists 7 tools
 PASS  mcp server started
 PASS  mcp log contains initialize + tools/call

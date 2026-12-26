@@ -23,12 +23,14 @@ Z-MediaStudio（仓库根）
 │  ├─ MediaKitStudio.Audio.pas    纯 Pascal 音频转码管线（解码 → PCM → 重采样 → 目标编码 → 入容器）
 │  ├─ MediaKitStudio.Mcp.pas      原生 MCP 服务：工具定义、JSON-RPC 分派、HTTP 线程、stdio 循环
 │  ├─ MediaKitStudio.Cli.pas      命令行子命令与 --smoke 自检
+│  ├─ MediaKitStudio.Batch.pas    音频批量转码队列与后台执行线程
 │  ├─ MediaKitStudio.Main.lfm/.pas 主窗体（4 页签）
 │  └─ MediaKitStudio.About.lfm/.pas 关于窗口
 ├─ mediakit/                       Z-MediaKit 引擎（9 单元）
 ├─ dep/                            Z 系依赖闭包（492 文件）
 ├─ integrations/z-agenthub/        Z-AgentHub 接入配置示例 + 说明
 ├─ scripts/test-mcp-agenthub.ps1   端到端联调脚本（23 项）
+├─ scripts/demo-agent-call.ps1    真实智能体调用演示脚本
 ├─ docs/                           设计、架构、API、验证、截图
 ├─ LICENSES/ + LICENSE + THIRD_PARTY_NOTICES.md
 ├─ pmmake.pms                      构建描述（pmmake：Release 构建 bin\zmediastudio.exe）
@@ -41,6 +43,7 @@ Z-MediaStudio（仓库根）
 - **`MediaKitStudio.Audio.pas`** — 音频转码：读入 WAV / MP3 / AAC ADTS / FLAC / Opus ZPK 或容器音轨 → PCM → 重采样/声道处理 → 编码 MP3/AAC/FLAC/Opus → 封装 MP4/MKV/FLAC。纯 Pascal，不依赖 FFmpeg；Opus 固定 48000 Hz；最多 2 声道。
 - **`MediaKitStudio.Mcp.pas`** — `TStudioMcpCore`（协议与工具分派）+ `TStudioMcpHttpServer`（HTTP 服务与线程）。MCP 2025-06-18；`POST /mcp`、`GET /health` 与 `/healthz`、`OPTIONS 204`；Bearer 鉴权；stdio 模式下 stdout 仅输出 JSON-RPC。
 - **`MediaKitStudio.Cli.pas`** — 全部命令行子命令（`--help`、`--version`、`--smoke`、`--probe`、`--format-center`、`--mux`、`--demux`、`--transcode`、`--gen-demo`、`--mcp-http`、`--mcp-stdio`）；`--smoke` 自带 21 项断言，经真实回环 HTTP 验证 MCP。
+- **`MediaKitStudio.Batch.pas`** — 批量转码队列模型（`TBatchJob` / `TBatchJobArray`）与后台线程 `TBatchTranscodeThread`：逐个调用 `Audio.OpTranscodeAudio`，通过 `Synchronize` 向主窗体回报开始/完成/全部结束事件与进度；支持取消标志（任务边界跳过待处理项）与队列状态文本。
 - **`MediaKitStudio.Theme.pas`** — `GZPalette`、`SetZTheme`、全部控件样式函数、`ZRGB`；所有颜色来源唯一。
 - **`MediaKitStudio.Main.pas`** — 主窗体事件、MCP 状态轮询、截图与 `--ui-smoke`；只调用 Core / Mcp，不含引擎细节。
 - **`MediaKitStudio.About.pas`** — 关于窗口，跟随当前主题（明暗由主窗体传入）。
@@ -48,7 +51,8 @@ Z-MediaStudio（仓库根）
 
 ## 4. 线程模型
 
-- **GUI 主线程**：界面事件与 CLI 流程都在主线程同步执行；`TimerPoll` 定时轮询 MCP 状态与日志。
+- **GUI 主线程**：界面事件与 CLI 流程都在主线程同步执行；`TimerPoll` 定时轮询 MCP 状态与日志。批量转码由 `TBatchTranscodeThread` 在后台线程执行，主线程只处理同步回调与界面刷新。
+- **队列线程**：`FBatchRunning` 防重入；`RequestCancel` 置位后线程在当前任务结束时停止并跳过剩余任务；窗体销毁前等待线程退出。
 - **MCP HTTP 线程**：`TStudioMcpHttpServer.Start` 创建 `TStudioHttpServeThread`（`TThread` 子类），在线程 `Execute` 内 `FServer.Active := True`，使 `TFPHTTPServer` 的阻塞 accept 循环不占用界面线程；`AcceptIdleTimeout := 200`。`Start` 之后用 `ssockets.TInetSocket` 连接探测（最多 100 × 20ms）确认端口就绪再返回。
 - **停止**：`ShutdownServer` 先 `FServer.Active := False`，`WaitFor` 线程结束后释放服务器；主窗体关闭时（`FormCloseQuery` / `FormDestroy`）自动调用。
 - **stdio 模式**：主线程逐行读取标准输入，剥离可能存在的 UTF-8 BOM（PowerShell 5.1 管道会带 BOM），只把 JSON-RPC 响应写到标准输出，日志走标准错误。
