@@ -22,7 +22,7 @@ uses
 
 const
   C_STUDIO_NAME = 'Z-MediaStudio';
-  C_STUDIO_VERSION = '2.0.0';
+  C_STUDIO_VERSION = '3.0.0';
   C_STUDIO_ENGINE = 'Z-MediaKit';
 
 type

@@ -29,7 +29,8 @@ implementation
 uses
   fpjson, jsonparser, ssockets,
   MediaKitStudio.Core, MediaKitStudio.Mcp, MediaKitStudio.ConsoleIO,
-  MediaKitStudio.Playback, MediaKitStudio.Stream
+  MediaKitStudio.Playback, MediaKitStudio.Stream, MediaKitStudio.ProcessBus,
+  MediaKitStudio.Tasks
   {$IFDEF MSWINDOWS}, Windows{$ENDIF};
 
 function HasArg(const AName: string): Boolean;
@@ -79,7 +80,8 @@ begin
     HasArg('--probe') or HasArg('--format-center') or HasArg('--mux') or
     HasArg('--demux') or HasArg('--transcode') or HasArg('--gen-demo') or
     HasArg('--transcode-video') or HasArg('--play-info') or
-    HasArg('--stream-push') or HasArg('--stream-pull');
+    HasArg('--stream-push') or HasArg('--stream-pull') or
+    HasArg('--worker-bus') or HasArg('--mp-smoke') or HasArg('--task-smoke');
 end;
 
 function UsageText: string;
@@ -108,6 +110,10 @@ begin
     L.Add('  --stream-pull --protocol=rtmp|rtsp --url=<url> --out=<file> [--duration=8] [--timeout=5000]');
     L.Add('  --mcp-http [--mcp-host=127.0.0.1] [--mcp-port=19931] [--mcp-token=<token>] [--run-ms=0]');
     L.Add('  --mcp-stdio');
+    L.Add('  --mp-smoke                    multiprocess smoke: ZIPC + LingoFuse + zShell + FFmpeg bridge');
+    L.Add('  --task-smoke                  task smoke: worker-process tasks + FFmpeg off/auto/always policies');
+    L.Add('  --worker-bus --role=<engine|ffmpeg> --queue=<name>   internal worker entry');
+    L.Add('  --ffmpeg-mode=off|auto|always [--ffmpeg=<ffmpeg.exe>]  FFmpeg backend policy (default auto)');
     Result := L.Text;
   finally
     L.Free;
@@ -689,6 +695,13 @@ var
 begin
   Randomize;
   Result := 0;
+  StudioConfigureFromCommandLine;
+  if HasArg('--worker-bus') then
+    Exit(RunWorkerBus);
+  if HasArg('--mp-smoke') then
+    Exit(StudioMpSmoke);
+  if HasArg('--task-smoke') then
+    Exit(StudioTaskSmoke);
   if HasArg('--help') or HasArg('-h') then
   begin
     ConOut(UsageText);
