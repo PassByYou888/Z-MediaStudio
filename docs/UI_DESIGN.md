@@ -31,7 +31,8 @@ ZMediaStudioMainForm（1360 × 880，ClientWidth/ClientHeight 见 .lfm）
 │       │   └─ PanelConvertLog（alBottom）：LblConvertLogTitle（执行日志）+ MemoConvertLog
 │       ├─ TabAudio   「③ 音频转码」
 │       │   ├─ PanelAudioTop：EditAudioIn、EditAudioOut、ComboAudioCodec、ComboAudioContainer、ComboAudioRate、ComboAudioChannels、ComboAudioBitrate、BtnTranscodeRun、各「浏览…」按钮、LblAudioHint
-│       │   └─ PanelAudioLog（alBottom）：LblAudioLogTitle（转码结果）+ MemoAudioLog
+│       │   ├─ PanelAudioQueue（alTop，252）：GroupAudioQueue（Caption " 批量转码队列 "）含 BtnAudioAddQueue（加入队列）、BtnAudioBatchAdd（批量添加…）、BtnBatchStart（开始队列）、BtnBatchCancel（取消队列）、BtnBatchClear（清空队列）、LblQueueStatus、QueueProgress（TProgressBar，Max=100）、GridQueue（5 列 #/输入文件/输出文件/状态/结果 摘要）
+│       │   └─ PanelAudioLog（alClient）：LblAudioLogTitle（转码结果）+ MemoAudioLog
 │       └─ TabMcp     「④ MCP API · Z-AgentHub」
 │           ├─ PanelMcpTop：EditMcpHost、EditMcpPort、EditMcpToken、BtnMcpToggle（启动/停止 MCP 服务）、LblMcpState（状态：未启动）、LblMcpEndpoint、LblMcpHubHint
 │           └─ PanelMcpBody：PanelMcpTools（LblMcpToolsTitle "MCP 工具 · 7 个（tools/list）" + GridMcpTools，列宽 172/432）| PanelMcpLog（LblMcpLogTitle "+ MCP 请求日志" + MemoMcpLog）
@@ -40,18 +41,18 @@ ZMediaStudioMainForm（1360 × 880，ClientWidth/ClientHeight 见 .lfm）
 └─ TimerShot（TTimer，截图/冒烟延时触发）· TimerPoll（TTimer，MCP 状态轮询）
 ```
 
-关于窗口 `AboutForm`（776 × 648 左右）：`LblAboutTitle`、`LblAboutVersion`（"1.0.0 · Z-MediaKit 引擎 · 原生 MCP API（2025-06-18）· GPL-3.0-or-later"）、`LblAboutDesc`、`LblAboutFeatures`（功能一览）、`LblAboutLinks`（开源地址与引擎）、`BtnAboutClose`。
+关于窗口 `AboutForm`（776 × 648 左右）：`LblAboutTitle`、`LblAboutVersion`（"1.1.0 · Z-MediaKit 引擎 · 原生 MCP API（2025-06-18）· GPL-3.0-or-later"）、`LblAboutDesc`、`LblAboutFeatures`（功能一览）、`LblAboutLinks`（开源地址与引擎）、`BtnAboutClose`。
 
 ## 3. 控件清单（本工程实际使用）
 
 | 类别 | 控件 | 用途 |
-|------|------|------|
-| 容器 | `TForm`、`TPanel`、`TPageControl` 等 | 窗体、页眉、分组、四页签主区域 |
+|---|---|---|
+| 容器 | `TForm`/`TPanel`/`TPageControl` 等 | 窗体、页眉、分组、四页签主区域 |
 | 菜单 | `TMainMenu`、`TMenuItem` | 文件 / 视图 / 帮助 |
-| 输入 | `TEdit`、`TComboBox` | 路径、端口、Token、编码/容器/采样率/声道/码率选择 |
-| 动作 | `TButton` | 浏览、开始探测、开始封装、开始解封装、开始转码、启动/停止 MCP、主题切换、关于 |
-| 展示 | `TLabel`、`TStringGrid`、`TMemo`、`TStatusBar` | 标题与提示、轨道表、工具表、日志、状态栏 |
-| 对话框 | `TOpenDialog`、`TSaveDialog` | 选文件 |
+| 输入 | `TEdit`、`TComboBox` | 路径、端口、Token 与编码/格式选择 |
+| 动作 | `TButton` | 探测、封装/解封装、转码、队列、MCP、主题 |
+| 展示 | `TLabel`/`TStringGrid`/`TMemo` 等 | 提示、轨道/工具/队列表、日志、进度、状态栏 |
+| 对话框 | `TOpenDialog`、`TSaveDialog` | 选文件（队列支持多选） |
 | 定时 | `TTimer` | 延时截图 / 冒烟 / MCP 状态轮询 |
 
 `TStringGrid` 的使用要点：填充分列内容时先设置 `StrictDelimiter := True; QuoteChar := #0;`，再写 `DelimitedText`，避免 `TStringList.DelimitedText` 在 `StrictDelimiter=False` 时把空格也当分隔符导致列错位（探测页曾因此列错位，已修复）。封装页日志面板 `PanelConvertLog` 的 `Align` 为 `alBottom`，不得改成 `alClient`，否则会盖住上方的 `GroupMux` / `GroupDemux`。
@@ -86,6 +87,7 @@ ZMediaStudioMainForm（1360 × 880，ClientWidth/ClientHeight 见 .lfm）
 - **主题切换**：右上角按钮或菜单「视图 → 切换浅色 / 深色」，立即重绘主窗体与关于窗口；按钮文字在「深色模式 / 浅色模式」间切换。
 - **探测**：`BtnProbeDemo` 先在临时目录用内置合成器直编 MP4（彩条 + 440Hz），再自动探测；`BtnProbeRun` 探测 `EditProbePath`。轨道表与报告同步刷新。
 - **封装 / 解封装 / 转码**：执行前校验必填项并在状态栏提示；失败时把错误原因写进日志框，不抛出未处理异常。
+- **批量转码队列**：「加入队列」按当前界面参数追加单个任务，「批量添加…」用多选文件对话框一次追加多条（输出名自动加 `_batch_N` 后缀）；「开始队列」在后台线程逐个调用音频转码并刷新进度条、任务状态与日志；「取消队列」只置取消标志，当前任务完成后跳过剩余等待中任务并标记「已取消」；「清空队列」仅在非运行态可用。关闭窗口时会请求取消并等待线程退出。
 - **MCP 服务**：默认值 `127.0.0.1` / `19931` / `mediastudio-demo-token`。启动后按钮变为「停止 MCP 服务」，状态行绿色显示监听地址、请求计数、工具调用计数、错误计数，`TimerPoll` 定时刷新 `LblMcpState` 与请求日志。HTTP 服务运行在独立线程（`TStudioHttpServeThread`），不会阻塞界面；`AcceptIdleTimeout := 200` 保证停止时快速退出。
 - **状态栏**：每次操作后显示一行摘要，如「截图已保存：…」「转码完成：…」。
 
@@ -96,7 +98,7 @@ ZMediaStudioMainForm（1360 × 880，ClientWidth/ClientHeight 见 .lfm）
 | `--theme=light / dark` | 启动时选定主题 |
 | `--demo-shot=<png> [--shot-tab=0..3]` | 跑演示数据、切页签、截图后退出 |
 | `--about-shot=<png>` | 打开关于窗口并截图后退出 |
-| `--ui-smoke[=<report.txt>]` | 自动化检查 10 项（页签/日志/MCP/主题） |
+| `--ui-smoke[=<report.txt>]` | 自动化检查 15 项（页签/日志/MCP/主题/批量队列） |
 
 截图实现（`CaptureControlClient`）：先把窗口置顶（`HWND_TOPMOST`），并 `AttachThreadInput` 到当前前台线程后 `SetForegroundWindow`；然后每 100ms 检查一次「本窗口是前台窗口且屏幕中心点落在本窗口内」，最多重试 20 次，确认后才对客户区做屏幕 `BitBlt`。这样即使有其它常驻置顶窗口（聊天客户端、通知等）遮挡，也不会把别的窗口截进来。曾尝试 `PrintWindow` 与 LCL `PaintTo` 离屏渲染，前者对 LCL 窗体返回空白，后者不绘制 `TPageControl` 子页内容，均已弃用。
 
@@ -105,7 +107,7 @@ ZMediaStudioMainForm（1360 × 880，ClientWidth/ClientHeight 见 .lfm）
 ## 7. 已知限制
 
 - 深色主题下 `TPageControl` 顶部标签条背景与 `TMemo` 右侧/底部滚动条仍显示系统浅色：它们由 Win32 原生控件绘制，LCL 的 `TColor` 无法覆盖；其它区域已全部跟随主题。
-- 长耗时转码/封装期间界面线程被占用，窗口短暂无响应。
+- 单次转码/封装/解封装仍在界面线程同步执行，长任务期间窗口短暂无响应；音频批量队列已放入后台线程，可显示进度并取消。
 - 无键盘快捷键（除菜单助记符 Alt+F/V/H 外）。
 
 ## 8. 重新构建与回归
