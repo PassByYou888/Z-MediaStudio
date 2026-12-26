@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls,
   ComCtrls, Grids, Menus, LCLType, LCLIntf, Math,
-  MediaKitStudio.Theme, MediaKitStudio.Core, MediaKitStudio.Mcp,
+  MediaKitStudio.Theme, MediaKitStudio.Core, MediaKitStudio.Batch, MediaKitStudio.Mcp,
   MediaKitStudio.Cli, MediaKitStudio.About
   {$IFDEF MSWINDOWS}, Windows{$ENDIF};
 
@@ -103,6 +103,16 @@ type
     PanelAudioLog: TPanel;
     LblAudioLogTitle: TLabel;
     MemoAudioLog: TMemo;
+    PanelAudioQueue: TPanel;
+    GroupAudioQueue: TGroupBox;
+    BtnAudioAddQueue: TButton;
+    BtnAudioBatchAdd: TButton;
+    BtnBatchStart: TButton;
+    BtnBatchCancel: TButton;
+    BtnBatchClear: TButton;
+    LblQueueStatus: TLabel;
+    QueueProgress: TProgressBar;
+    GridQueue: TStringGrid;
     TabMcp: TTabSheet;
     PanelMcpTop: TPanel;
     LblMcpHost: TLabel;
@@ -150,6 +160,11 @@ type
     procedure BtnBrowseAudioInClick(Sender: TObject);
     procedure BtnBrowseAudioOutClick(Sender: TObject);
     procedure BtnTranscodeRunClick(Sender: TObject);
+    procedure BtnAudioAddQueueClick(Sender: TObject);
+    procedure BtnAudioBatchAddClick(Sender: TObject);
+    procedure BtnBatchStartClick(Sender: TObject);
+    procedure BtnBatchCancelClick(Sender: TObject);
+    procedure BtnBatchClearClick(Sender: TObject);
     procedure BtnMcpToggleClick(Sender: TObject);
     procedure PageMainChange(Sender: TObject);
     procedure TimerShotTimer(Sender: TObject);
@@ -158,6 +173,9 @@ type
     FLight: Boolean;
     FMcpCore: TStudioMcpCore;
     FMcpServer: TStudioMcpHttpServer;
+    FQueue: TBatchJobArray;
+    FBatchThread: TBatchTranscodeThread;
+    FBatchRunning: Boolean;
     FShotPath: string;
     FShotTab: Integer;
     FUiSmokePath: string;
@@ -179,6 +197,12 @@ type
     procedure RunDemuxInternal;
     procedure RunMuxInternal;
     procedure RunTranscodeInternal;
+    procedure BatchNotify(Kind: TBatchNotifyKind; AIndex: Integer; AOk: Boolean; const AMsg: string);
+    procedure CurrentAudioOptions(out ACodec, AContainer: string; out ARate, AChannels, ABitrate: Integer);
+    function AppendQueueJob(const AIn, AOut: string): Boolean;
+    procedure RefreshQueueUI;
+    procedure UpdateQueueStatus(const AText: string);
+    procedure SetBatchButtons;
     procedure StartMcpServer;
     procedure StopMcpServer;
     procedure RefreshMcpState;
@@ -276,11 +300,20 @@ end;
 procedure TMediaKitStudioMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
   CanClose := True;
+  if FBatchRunning and (FBatchThread <> nil) then
+    FBatchThread.RequestCancel;
   StopMcpServer;
 end;
 
 procedure TMediaKitStudioMainForm.FormDestroy(Sender: TObject);
 begin
+  if FBatchThread <> nil then
+  begin
+    FBatchThread.RequestCancel;
+    FBatchThread.WaitFor;
+    FBatchThread.Free;
+    FBatchThread := nil;
+  end;
   StopMcpServer;
   if FMcpCore <> nil then
   begin
@@ -337,6 +370,7 @@ begin
   SetLabelTone(LblAudioBitrate, GZPalette.Text);
   SetLabelTone(LblAudioHint, GZPalette.Muted);
   SetLabelTone(LblAudioLogTitle, GZPalette.Text);
+  SetLabelTone(LblQueueStatus, GZPalette.Muted);
   SetLabelTone(LblMcpHost, GZPalette.Text);
   SetLabelTone(LblMcpPort, GZPalette.Text);
   SetLabelTone(LblMcpToken, GZPalette.Text);
@@ -353,17 +387,21 @@ begin
   StyleStatusBar(StatusBar);
   StyleGrid(GridProbeTracks, 1);
   StyleGrid(GridMcpTools, 1);
+  StyleGrid(GridQueue, 1);
   GridProbeTracks.FixedColor := GZPalette.SurfaceAlt;
   GridMcpTools.FixedColor := GZPalette.SurfaceAlt;
+  GridQueue.FixedColor := GZPalette.SurfaceAlt;
 
   StyleGroup(GroupMux);
   StyleGroup(GroupDemux);
+  StyleGroup(GroupAudioQueue);
   StylePanel(PanelHeader);
   StylePanel(PanelBody);
   StylePanel(PanelProbeTop);
   StylePanel(PanelProbeMemo);
   StylePanel(PanelConvertLog);
   StylePanel(PanelAudioTop);
+  StylePanel(PanelAudioQueue);
   StylePanel(PanelAudioLog);
   StylePanel(PanelMcpTop);
   StylePanel(PanelMcpBody);
@@ -457,6 +495,22 @@ begin
     GridMcpTools.Cells[0, I + 1] := MCP_TOOL_ROWS[I][0];
     GridMcpTools.Cells[1, I + 1] := MCP_TOOL_ROWS[I][1];
   end;
+
+  GridQueue.ColCount := 5;
+  GridQueue.RowCount := 2;
+  GridQueue.FixedRows := 1;
+  GridQueue.FixedCols := 1;
+  GridQueue.Cells[0, 0] := '#';
+  GridQueue.Cells[1, 0] := '输入文件';
+  GridQueue.Cells[2, 0] := '输出文件';
+  GridQueue.Cells[3, 0] := '状态';
+  GridQueue.Cells[4, 0] := '结果 / 摘要';
+  GridQueue.ColWidths[0] := 44;
+  GridQueue.ColWidths[1] := 300;
+  GridQueue.ColWidths[2] := 300;
+  GridQueue.ColWidths[3] := 88;
+  GridQueue.ColWidths[4] := 560;
+  RefreshQueueUI;
 end;
 
 procedure TMediaKitStudioMainForm.InitMcpPanel;
@@ -917,6 +971,297 @@ begin
 end;
 
 { -------------------------------------------------------------------------- }
+{ Batch transcode queue (v1.1)                                               }
+{ -------------------------------------------------------------------------- }
+
+procedure TMediaKitStudioMainForm.CurrentAudioOptions(out ACodec, AContainer: string;
+  out ARate, AChannels, ABitrate: Integer);
+begin
+  case ComboAudioCodec.ItemIndex of
+    1: ACodec := 'aac';
+    2: ACodec := 'flac';
+    3: ACodec := 'opus';
+  else
+    ACodec := 'mp3';
+  end;
+  case ComboAudioContainer.ItemIndex of
+    1: AContainer := 'mp4';
+    2: AContainer := 'mkv';
+    3: AContainer := 'flac';
+  else
+    AContainer := 'auto';
+  end;
+  case ComboAudioRate.ItemIndex of
+    1: ARate := 44100;
+    2: ARate := 48000;
+    3: ARate := 22050;
+  else
+    ARate := 0;
+  end;
+  case ComboAudioChannels.ItemIndex of
+    1: AChannels := 1;
+    2: AChannels := 2;
+  else
+    AChannels := 0;
+  end;
+  case ComboAudioBitrate.ItemIndex of
+    1: ABitrate := 96;
+    2: ABitrate := 128;
+    3: ABitrate := 192;
+    4: ABitrate := 256;
+    5: ABitrate := 320;
+  else
+    ABitrate := 0;
+  end;
+end;
+
+procedure TMediaKitStudioMainForm.RefreshQueueUI;
+var
+  i, n, rows: Integer;
+begin
+  if GridQueue = nil then
+    Exit;
+  n := Length(FQueue);
+  rows := n;
+  if rows < 1 then
+    rows := 1;
+  GridQueue.RowCount := 1 + rows;
+  if n = 0 then
+  begin
+    GridQueue.Cells[0, 1] := '';
+    GridQueue.Cells[1, 1] := '（队列为空：填好输入/输出后点“加入队列”，或点“批量添加…”）';
+    GridQueue.Cells[2, 1] := '';
+    GridQueue.Cells[3, 1] := '';
+    GridQueue.Cells[4, 1] := '';
+  end
+  else
+    for i := 0 to n - 1 do
+    begin
+      GridQueue.Cells[0, i + 1] := IntToStr(i + 1);
+      GridQueue.Cells[1, i + 1] := FQueue[i].InputFile;
+      GridQueue.Cells[2, i + 1] := FQueue[i].OutputFile;
+      GridQueue.Cells[3, i + 1] := BatchStatusText(FQueue[i].Status);
+      GridQueue.Cells[4, i + 1] := FQueue[i].Summary;
+    end;
+end;
+
+procedure TMediaKitStudioMainForm.UpdateQueueStatus(const AText: string);
+begin
+  if LblQueueStatus <> nil then
+    LblQueueStatus.Caption := AText;
+end;
+
+procedure TMediaKitStudioMainForm.SetBatchButtons;
+begin
+  if BtnBatchStart = nil then
+    Exit;
+  BtnBatchStart.Enabled := (not FBatchRunning) and (Length(FQueue) > 0);
+  BtnBatchCancel.Enabled := FBatchRunning;
+  BtnBatchClear.Enabled := not FBatchRunning;
+  BtnAudioAddQueue.Enabled := not FBatchRunning;
+  BtnAudioBatchAdd.Enabled := not FBatchRunning;
+  BtnTranscodeRun.Enabled := not FBatchRunning;
+end;
+
+function TMediaKitStudioMainForm.AppendQueueJob(const AIn, AOut: string): Boolean;
+var
+  n: Integer;
+  codec, container: string;
+  rate, ch, br: Integer;
+begin
+  Result := False;
+  if Trim(AIn) = '' then
+    Exit;
+  CurrentAudioOptions(codec, container, rate, ch, br);
+  n := Length(FQueue);
+  SetLength(FQueue, n + 1);
+  FQueue[n] := MakeBatchJob(Trim(AIn), Trim(AOut), codec, container, rate, ch, br);
+  RefreshQueueUI;
+  UpdateQueueStatus(Format('队列空闲 · 共 %d 项（尚未开始）', [Length(FQueue)]));
+  SetBatchButtons;
+  Result := True;
+end;
+
+procedure TMediaKitStudioMainForm.BtnAudioAddQueueClick(Sender: TObject);
+var
+  inF, outF: string;
+begin
+  if FBatchRunning then
+    Exit;
+  inF := Trim(EditAudioIn.Text);
+  if inF = '' then
+  begin
+    SetStatus('请先填写或浏览选择输入音频');
+    Exit;
+  end;
+  outF := Trim(EditAudioOut.Text);
+  if outF = '' then
+  begin
+    outF := DefaultAudioOutName(inF);
+    EditAudioOut.Text := outF;
+  end;
+  if AppendQueueJob(inF, outF) then
+    SetStatus(Format('已加入队列：第 %d 项 %s', [Length(FQueue), ExtractFileName(inF)]));
+end;
+
+procedure TMediaKitStudioMainForm.BtnAudioBatchAddClick(Sender: TObject);
+var
+  i, added: Integer;
+  oldIn, oldOut, outF: string;
+begin
+  if FBatchRunning then
+    Exit;
+  oldIn := EditAudioIn.Text;
+  oldOut := EditAudioOut.Text;
+  added := 0;
+  OpenDialogAny.Title := '批量选择输入音频文件（可多选）';
+  OpenDialogAny.Filter := '音频/媒体 (*.wav;*.mp3;*.aac;*.adts;*.flac;*.opus;*.mp4;*.mkv;*.m4a)|*.wav;*.mp3;*.aac;*.adts;*.flac;*.opus;*.mp4;*.mkv;*.m4a|所有文件 (*.*)|*.*';
+  OpenDialogAny.InitialDir := FLastDir;
+  OpenDialogAny.Options := [ofAllowMultiSelect, ofFileMustExist, ofEnableSizing];
+  try
+    if OpenDialogAny.Execute then
+    begin
+      if OpenDialogAny.Files.Count > 0 then
+        FLastDir := ExtractFileDir(OpenDialogAny.Files[0]);
+      for i := 0 to OpenDialogAny.Files.Count - 1 do
+      begin
+        EditAudioIn.Text := OpenDialogAny.Files[i];
+        EditAudioOut.Text := '';
+        outF := DefaultAudioOutName(OpenDialogAny.Files[i]);
+        if AppendQueueJob(OpenDialogAny.Files[i], outF) then
+          Inc(added);
+      end;
+    end;
+  finally
+    EditAudioIn.Text := oldIn;
+    EditAudioOut.Text := oldOut;
+    OpenDialogAny.Options := [ofFileMustExist, ofEnableSizing];
+  end;
+  if added > 0 then
+  begin
+    AppendLog(MemoAudioLog, Format('[队列] 批量加入 %d 个文件', [added]));
+    SetStatus(Format('批量加入 %d 个文件到队列', [added]));
+  end;
+end;
+
+procedure TMediaKitStudioMainForm.BtnBatchStartClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  if FBatchRunning then
+    Exit;
+  if Length(FQueue) = 0 then
+  begin
+    SetStatus('队列为空：请先加入至少一项');
+    Exit;
+  end;
+  if FBatchThread <> nil then
+  begin
+    FBatchThread.Free;
+    FBatchThread := nil;
+  end;
+  for i := 0 to High(FQueue) do
+  begin
+    FQueue[i].Status := bjsPending;
+    FQueue[i].Summary := '';
+  end;
+  QueueProgress.Position := 0;
+  RefreshQueueUI;
+  FBatchRunning := True;
+  FBatchThread := TBatchTranscodeThread.Create(FQueue, @BatchNotify);
+  AppendLog(MemoAudioLog, Format('[队列] 开始：共 %d 项', [Length(FQueue)]));
+  UpdateQueueStatus(Format('进行中：0 / %d 已完成', [Length(FQueue)]));
+  SetStatus(Format('批量转码中：0 / %d', [Length(FQueue)]));
+  SetBatchButtons;
+  FBatchThread.Start;
+end;
+
+procedure TMediaKitStudioMainForm.BtnBatchCancelClick(Sender: TObject);
+begin
+  if (not FBatchRunning) or (FBatchThread = nil) then
+  begin
+    SetStatus('当前没有运行中的队列');
+    Exit;
+  end;
+  FBatchThread.RequestCancel;
+  AppendLog(MemoAudioLog, '[队列] 已请求取消：当前任务完成后停止，其余标记为已取消');
+  UpdateQueueStatus('正在取消（当前任务完成后停止）…');
+  BtnBatchCancel.Enabled := False;
+  SetStatus('已请求取消队列');
+end;
+
+procedure TMediaKitStudioMainForm.BtnBatchClearClick(Sender: TObject);
+begin
+  if FBatchRunning then
+  begin
+    SetStatus('队列运行中，不能清空');
+    Exit;
+  end;
+  SetLength(FQueue, 0);
+  QueueProgress.Position := 0;
+  RefreshQueueUI;
+  UpdateQueueStatus('队列空闲 · 共 0 项');
+  SetBatchButtons;
+  SetStatus('队列已清空');
+end;
+
+procedure TMediaKitStudioMainForm.BatchNotify(Kind: TBatchNotifyKind; AIndex: Integer;
+  AOk: Boolean; const AMsg: string);
+var
+  i, finished, total: Integer;
+begin
+  total := Length(FQueue);
+  if total = 0 then
+    Exit;
+  case Kind of
+    bnJobStart:
+      begin
+        if (AIndex >= 0) and (AIndex < total) then
+        begin
+          FQueue[AIndex].Status := bjsRunning;
+          FQueue[AIndex].Summary := '正在转码…';
+        end;
+        RefreshQueueUI;
+        UpdateQueueStatus(Format('进行中：第 %d / %d 项 · %s',
+          [AIndex + 1, total, ExtractFileName(FQueue[AIndex].InputFile)]));
+        SetStatus(Format('批量转码中：第 %d / %d 项', [AIndex + 1, total]));
+      end;
+    bnJobDone:
+      begin
+        if (AIndex >= 0) and (AIndex < total) then
+        begin
+          if AOk then
+            FQueue[AIndex].Status := bjsDone
+          else if AMsg = '已取消' then
+            FQueue[AIndex].Status := bjsCancelled
+          else
+            FQueue[AIndex].Status := bjsFailed;
+          FQueue[AIndex].Summary := AMsg;
+          AppendLog(MemoAudioLog, Format('[队列 %d/%d] %s → %s：%s',
+            [AIndex + 1, total, ExtractFileName(FQueue[AIndex].InputFile),
+             BatchStatusText(FQueue[AIndex].Status), AMsg]));
+        end;
+        finished := 0;
+        for i := 0 to total - 1 do
+          if FQueue[i].Status in [bjsDone, bjsFailed, bjsCancelled] then
+            Inc(finished);
+        QueueProgress.Position := (finished * 100) div total;
+        RefreshQueueUI;
+        UpdateQueueStatus(Format('进行中：已完成 %d / %d', [finished, total]));
+      end;
+    bnAllDone:
+      begin
+        QueueProgress.Position := 100;
+        FBatchRunning := False;
+        AppendLog(MemoAudioLog, '[队列] ' + AMsg);
+        RefreshQueueUI;
+        UpdateQueueStatus(AMsg);
+        SetBatchButtons;
+        SetStatus(AMsg);
+      end;
+  end;
+end;
+{ -------------------------------------------------------------------------- }
 { MCP tab                                                                    }
 { -------------------------------------------------------------------------- }
 
@@ -1137,6 +1482,23 @@ begin
   ComboAudioBitrate.ItemIndex := 0;
   RunTranscodeInternal;
 
+  { v1.1: demo queue with two batch jobs (screenshot stays in relative dir) }
+  SetLength(FQueue, 0);
+  ComboAudioCodec.ItemIndex := 0;
+  ComboAudioContainer.ItemIndex := 0;
+  AppendQueueJob(flac, base + '\tone_batch_a.mp4');
+  ComboAudioCodec.ItemIndex := 2;
+  ComboAudioContainer.ItemIndex := 3;
+  AppendQueueJob(flac, base + '\tone_batch_b.flac');
+  ComboAudioCodec.ItemIndex := 0;
+  ComboAudioContainer.ItemIndex := 0;
+  BtnBatchStartClick(nil);
+  while FBatchRunning do
+  begin
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+
   EditMcpHost.Text := '127.0.0.1';
   EditMcpPort.Text := '19931';
   EditMcpToken.Text := 'mediastudio-demo-token';
@@ -1194,6 +1556,9 @@ var
 
 var
   colorBefore: TColor;
+  cancelJobs: TBatchJobArray;
+  cancelThread: TBatchTranscodeThread;
+  cancelOk: Boolean;
 begin
   pass := 0;
   fail := 0;
@@ -1206,6 +1571,20 @@ begin
     Check('convert log has demux + mux entries', (Pos('[解封装]', MemoConvertLog.Text) > 0) and
       (Pos('[封装]', MemoConvertLog.Text) > 0));
     Check('audio log has transcode result', Pos('转码完成', MemoAudioLog.Text) > 0);
+    Check('batch queue grid lists 2 jobs', GridQueue.RowCount = 3);
+    Check('batch queue progress 100 percent + 2 done', (QueueProgress.Position = 100) and (GridQueue.Cells[3, 1] = '完成') and (GridQueue.Cells[3, 2] = '完成'));
+    Check('audio log contains batch summary', Pos('队列结束：成功 2', MemoAudioLog.Text) > 0);
+    Check('queue status label reports result', Pos('成功 2', LblQueueStatus.Caption) > 0);
+    SetLength(cancelJobs, 2);
+    cancelJobs[0] := MakeBatchJob('a.wav', 'b.mp4', 'mp3', 'auto', 0, 0, 0);
+    cancelJobs[1] := MakeBatchJob('c.wav', 'd.mp4', 'mp3', 'auto', 0, 0, 0);
+    cancelThread := TBatchTranscodeThread.Create(cancelJobs, nil);
+    cancelThread.RequestCancel;
+    cancelThread.Start;
+    cancelThread.WaitFor;
+    cancelOk := (cancelThread.DoneCount = 0) and (cancelThread.FailedCount = 0) and (cancelThread.CancelledCount = 2);
+    cancelThread.Free;
+    Check('batch cancel skips pending jobs', cancelOk);
     Check('mcp tools grid lists 7 tools', GridMcpTools.RowCount = 8);
     Check('mcp server started', (FMcpServer <> nil) and FMcpServer.Started);
     Check('mcp log contains initialize + tools/call', (Pos('initialize', MemoMcpLog.Text) > 0) and
