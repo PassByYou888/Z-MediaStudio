@@ -1,0 +1,62 @@
+{
+  "ok": true,
+  "task": {
+    "id": "task_20261226104722_166b058d",
+    "kind": "agent",
+    "name": "web-chat",
+    "prompt": "请调用 Z-MediaStudio 提供的工具完成：1) 在当前工作区生成一个 64x48、8 帧的 MP4 演示样片，文件名 agent_demo.mp4；2) 探测 agent_demo.mp4 并告诉我轨道数；3) 把结果用一句话汇报。",
+    "agent": "default",
+    "parent_id": null,
+    "status": "succeeded",
+    "created_at": "2026-12-26T18:47:22+08:00",
+    "started_at": "2026-12-26T18:47:22+08:00",
+    "finished_at": "2026-12-26T18:47:52+08:00",
+    "attempts": 1,
+    "cancel_requested": false,
+    "result": {
+      "ok": true,
+      "answer": "已生成64x48、8帧的MP4演示样片agent_demo.mp4，探测结果显示该文件包含2个轨道：1个视频轨道和1个音频轨道。",
+      "error": "",
+      "steps": 3,
+      "tool_calls": [
+        {
+          "step": 1,
+          "name": "mcp__zmediastudio__mediakit_generate_demo",
+          "arguments": {
+            "output_path": "agent_demo.mp4",
+            "width": 64,
+            "height": 48,
+            "frames": 8,
+            "fps": 30
+          },
+          "ok": true,
+          "result_preview": "{\"ok\": true, \"result\": \"演示素材已生成: MP4 → agent_demo.mp4（H.264 / AVC/AAC）8131 字节; container=MP4; video_codec=H.264 / AVC; audio_codec=AAC; size=64x48 frames=8 fps=30 qparam=28; output=agent_demo.mp4; output_bytes=8131\"}",
+          "parallel": false
+        },
+        {
+          "step": 2,
+          "name": "mcp__zmediastudio__mediakit_probe",
+          "arguments": {
+            "path": "agent_demo.mp4"
+          },
+          "ok": true,
+          "result_preview": "{\"ok\": true, \"result\": \"探测完成: agent_demo.mp4，MP4 (ISO BMFF audio/video container); file=<workdir>/agent_demo.mp4; size_bytes=8131; by_extension=MP4 (ISO BMFF audio/video container) (.mp4,.m4v); mime=",
+          "parallel": false
+        }
+      ],
+      "model": "local/qwen3-4b-instruct-2507",
+      "provider": "local",
+      "usage": {
+        "prompt_tokens": 20270,
+        "completion_tokens": 132,
+        "total_tokens": 20402
+      }
+    },
+    "error": "",
+    "metadata": {
+      "source": "web-chat",
+      "user": "admin"
+    }
+  },
+  "task_id": "task_20261226104722_166b058d"
+}
