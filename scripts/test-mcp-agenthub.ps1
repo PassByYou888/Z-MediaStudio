@@ -12,7 +12,7 @@
 
   Verifies:
     * GET /health, Bearer token 401 (missing + wrong), initialize, notifications 202
-    * tools/list = 7 mediakit_* tools
+    * tools/list = 13 mediakit_* tools
     * malformed JSON -> -32700, unknown tool -> isError true
     * tools/call: mediakit_ping, mediakit_generate_demo, mediakit_probe,
       mediakit_generate_demo(flac) + mediakit_transcode_audio -> mp3/mp4
@@ -253,7 +253,7 @@ try {
     Check 'mcp server: ready line on stderr' (Wait-FileMatch $mcpErr '\[ready\] Z-MediaStudio MCP http=' 20) ('err=' + (Read-SharedText $mcpErr))
 
     $r = Invoke-HttpJson -Method 'GET' -Url $healthUrl
-    Check 'mcp http: GET /health ok + tools=7' ($r.Status -eq 200 -and $r.Json.ok -eq $true -and $r.Json.tools -eq 7 -and $r.Json.service -eq 'zmediastudio-mcp') ('status=' + $r.Status)
+    Check 'mcp http: GET /health ok + tools=13' ($r.Status -eq 200 -and $r.Json.ok -eq $true -and $r.Json.tools -eq 13 -and $r.Json.service -eq 'zmediastudio-mcp') ('status=' + $r.Status)
 
     $initPayload = @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'zmediastudio-test'; version = '1.0' } } }
     $r = Mcp-Post -Url $mcpUrl -Token '' -Payload $initPayload
@@ -271,9 +271,9 @@ try {
     $r = Mcp-Post -Url $mcpUrl -Token $McpToken -Payload @{ jsonrpc = '2.0'; id = 2; method = 'tools/list' }
     $toolNames = @()
     if ($null -ne $r.Json.result) { $toolNames = @($r.Json.result.tools | ForEach-Object { $_.name }) }
-    $expected = @('mediakit_ping', 'mediakit_probe', 'mediakit_format_center', 'mediakit_mux_raw', 'mediakit_demux', 'mediakit_transcode_audio', 'mediakit_generate_demo')
+    $expected = @('mediakit_ping', 'mediakit_probe', 'mediakit_format_center', 'mediakit_mux_raw', 'mediakit_demux', 'mediakit_transcode_audio', 'mediakit_generate_demo', 'mediakit_transcode_video', 'mediakit_play_open', 'mediakit_play_control', 'mediakit_stream_push', 'mediakit_stream_pull', 'mediakit_stream_server')
     $missing = @($expected | Where-Object { $toolNames -notcontains $_ })
-    Check 'mcp tools/list: seven mediakit_* tools' ($r.Status -eq 200 -and $missing.Count -eq 0 -and $toolNames.Count -eq 7) ('got=' + ($toolNames -join ','))
+    Check 'mcp tools/list: thirteen mediakit_* tools' ($r.Status -eq 200 -and $missing.Count -eq 0 -and $toolNames.Count -eq 13) ('got=' + ($toolNames -join ','))
 
     $r = Mcp-Post -Url $mcpUrl -Token $McpToken -RawBody '{"jsonrpc": "2.0", "id": 3, "method": '
     Check 'mcp malformed JSON -> -32700' ($r.Status -eq 200 -and $r.Json.error.code -eq -32700) ('status=' + $r.Status + ' body=' + $r.Body)
@@ -337,7 +337,7 @@ try {
         try {
             $o = $l | ConvertFrom-Json
             if ($o.id -eq 1 -and $o.result.serverInfo.name -eq 'zmediastudio-mcp') { $stdioInit = $true }
-            if ($o.id -eq 2 -and @($o.result.tools).Count -eq 7) { $stdioTools = $true }
+            if ($o.id -eq 2 -and @($o.result.tools).Count -eq 13) { $stdioTools = $true }
             if ($o.id -eq 3 -and $o.result.isError -eq $false) {
                 $ptxt = Compact-Text ([string]$o.result.content[0].text)
                 if ($ptxt -match 'Z-MediaStudio') { $stdioPing = $true }
@@ -412,7 +412,7 @@ try {
             $n = 'mcp__zmediastudio__' + $s
             if ($apiTools -notcontains $n) { $missingHub += $n }
         }
-        Check 'agenthub /api/tools: registers seven mcp__zmediastudio__* tools' ($hr.Status -eq 200 -and $missingHub.Count -eq 0) ('missing=' + ($missingHub -join ','))
+        Check 'agenthub /api/tools: registers thirteen mcp__zmediastudio__* tools' ($hr.Status -eq 200 -and $missingHub.Count -eq 0) ('missing=' + ($missingHub -join ','))
 
         $r = Mcp-Post -Url $hubMcp -Token $HubToken -Payload $initPayload
         if ($null -ne $r.Json -and $null -ne $r.Json.result) {

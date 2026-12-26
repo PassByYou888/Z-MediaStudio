@@ -193,7 +193,7 @@
         "id": "zmediastudio",
         "language": "pascal",
         "timeout_s": 90,
-        "url": "http://127.0.0.1:19921/mcp",
+        "url": "http://127.0.0.1:19931/mcp",
         "headers": {
           "Authorization": "Bearer mediastudio-demo-token"
         }

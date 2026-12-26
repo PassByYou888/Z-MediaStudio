@@ -21,8 +21,8 @@ const
   MCP_SERVER_NAME = 'zmediastudio-mcp';
   MCP_SERVER_TITLE = 'Z-MediaStudio';
   MCP_PROTOCOL_VERSION = '2025-06-18';
-  MCP_STUDIO_VERSION = '1.1.0';
-  MCP_TOOL_COUNT = 7;
+  MCP_STUDIO_VERSION = '2.0.0';
+  MCP_TOOL_COUNT = 13;
 
 type
   TStudioMcpCore = class
@@ -98,18 +98,25 @@ function McpServeStdio(ACore: TStudioMcpCore): Integer;
 implementation
 
 uses
-  ssockets, MediaKitStudio.Core, MediaKitStudio.ConsoleIO
+  ssockets, MediaKitStudio.Core, MediaKitStudio.Stream, MediaKitStudio.Playback,
+  MediaKit.Player, MediaKitStudio.ConsoleIO
   {$IFDEF MSWINDOWS}, Windows{$ENDIF};
 
 const
-  TOOL_DEFS_JSON: array[0..6] of string = (
+  TOOL_DEFS_JSON: array[0..12] of string = (
     '{"name":"mediakit_ping","title":"Z-MediaStudio 服务探活","description":"检查 Z-MediaStudio 的 MCP 服务是否在线，返回引擎、版本与可用工具数。无需参数。","inputSchema":{"type":"object","properties":{}}}',
     '{"name":"mediakit_probe","title":"媒体探测","description":"探测一个本地媒体文件：按扩展名/魔数识别格式，解析 MP4/MKV/FLAC 容器轨道（编码、分辨率、采样率、声道、样本数、时长），并返回容器描述。","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"要探测的本地文件绝对路径"}},"required":["path"]}}',
     '{"name":"mediakit_format_center","title":"格式与能力矩阵","description":"返回 Z-MediaKit FormatCenter 的格式档案与能力矩阵（扩展名、MIME、容器、编码、能力说明），可用 filter 关键字过滤。","inputSchema":{"type":"object","properties":{"filter":{"type":"string","description":"可选过滤关键字，如 mp4 / aac / opus"}}}}',
     '{"name":"mediakit_mux_raw","title":"裸流封装","description":"把裸流封装进容器：H.264/H.265 Annex-B 视频裸流 + 音频裸流（MP3/AAC ADTS/FLAC/Opus ZPK，可自动识别）→ MP4/MKV；也可只封装音频。","inputSchema":{"type":"object","properties":{"video_path":{"type":"string","description":"H.264/H.265 Annex-B 裸流路径（可空）"},"audio_path":{"type":"string","description":"音频裸流路径（可空，视频与音频至少给一项）"},"output_path":{"type":"string","description":"输出容器文件路径"},"format":{"type":"string","enum":["mp4","mkv","flac"],"description":"输出容器，默认 mp4"},"fps_num":{"type":"integer","description":"视频帧率分子，默认 30"},"fps_den":{"type":"integer","description":"视频帧率分母，默认 1"},"audio_codec":{"type":"string","enum":["auto","mp3","aac","flac","opus"],"description":"音频裸流编码，默认 auto 自动识别"}},"required":["output_path"]}}',
     '{"name":"mediakit_demux","title":"容器解封装","description":"把 MP4/MKV/FLAC 容器拆成裸流：视频轨道转为 H.264/H.265 Annex-B，音频轨道转为裸音频（AAC 自动加 ADTS 头）。","inputSchema":{"type":"object","properties":{"input_path":{"type":"string","description":"输入容器路径"},"video_output":{"type":"string","description":"视频裸流输出路径（可空）"},"audio_output":{"type":"string","description":"音频裸流输出路径（可空），至少给一项"}},"required":["input_path"]}}',
     '{"name":"mediakit_transcode_audio","title":"音频转码","description":"把音频转成 MP3/AAC/FLAC/Opus：输入支持 WAV、MP3、AAC ADTS、FLAC、Opus ZPK 以及 MP4/MKV 内的音频轨；输出容器可选 auto/mp4/mkv/flac。","inputSchema":{"type":"object","properties":{"input_path":{"type":"string"},"output_path":{"type":"string"},"codec":{"type":"string","enum":["mp3","aac","flac","opus"]},"container":{"type":"string","enum":["auto","mp4","mkv","flac"],"description":"默认 auto：FLAC→flac，Opus→mkv，其余→mp4"},"sample_rate":{"type":"integer","description":"目标采样率，0/省略=保持源采样率（Opus 固定 48000）"},"channels":{"type":"integer","description":"目标声道，0/省略=保持源（最多 2）"},"bitrate_kbps":{"type":"integer","description":"目标码率 kbps，0/省略=默认"}},"required":["input_path","output_path","codec"]}}',
-    '{"name":"mediakit_generate_demo","title":"生成演示素材","description":"用内置合成器生成测试样片（彩条画面 + 440Hz 正弦音），走与生产相同的 TContainerEncoder 直编管线。","inputSchema":{"type":"object","properties":{"output_path":{"type":"string"},"format":{"type":"string","enum":["mp4","mkv","flac"],"description":"默认 mp4"},"video_codec":{"type":"string","enum":["h264","h265","none"],"description":"默认 h264"},"audio_codec":{"type":"string","enum":["mp3","aac","flac","opus","none"],"description":"默认 aac"},"width":{"type":"integer","description":"默认 160"},"height":{"type":"integer","description":"默认 120"},"frames":{"type":"integer","description":"默认 30"},"fps":{"type":"integer","description":"默认 30"},"qparam":{"type":"integer","description":"视频质量参数，默认 28"}},"required":["output_path"]}}'
+    '{"name":"mediakit_generate_demo","title":"生成演示素材","description":"用内置合成器生成测试样片（彩条画面 + 440Hz 正弦音），走与生产相同的 TContainerEncoder 直编管线。","inputSchema":{"type":"object","properties":{"output_path":{"type":"string"},"format":{"type":"string","enum":["mp4","mkv","flac"],"description":"默认 mp4"},"video_codec":{"type":"string","enum":["h264","h265","none"],"description":"默认 h264"},"audio_codec":{"type":"string","enum":["mp3","aac","flac","opus","none"],"description":"默认 aac"},"width":{"type":"integer","description":"默认 160"},"height":{"type":"integer","description":"默认 120"},"frames":{"type":"integer","description":"默认 30"},"fps":{"type":"integer","description":"默认 30"},"qparam":{"type":"integer","description":"视频质量参数，默认 28"}},"required":["output_path"]}}',
+    '{"name":"mediakit_transcode_video","title":"视频转码","description":"用 Z-MediaKit 原生 H.264/H.265 解码与编码管道转换视频，可选重编码音频；输入支持 MP4/MKV（H.264/H.265 视频轨），输出 MP4 或 MKV。无 FFmpeg。","inputSchema":{"type":"object","properties":{"input_path":{"type":"string"},"output_path":{"type":"string"},"format":{"type":"string","enum":["mp4","mkv"],"description":"输出容器，省略时按输出扩展名推断"},"video_codec":{"type":"string","enum":["h264","h265"],"description":"输出视频编码，默认 h264"},"audio_codec":{"type":"string","enum":["aac","mp3","flac","opus","none"],"description":"输出音频编码，默认 aac；none 表示丢弃音频"},"quality":{"type":"integer","description":"QParam 画质 10-40，越小越清晰，默认 24"},"bitrate_kbps":{"type":"integer","description":"音频码率 kbps，默认 128"}},"required":["input_path","output_path"]}}',
+    '{"name":"mediakit_play_open","title":"打开媒体播放","description":"在共享原生播放器中打开本地 MP4/MKV/FLAC 文件并预解码（与桌面播放器同一实例），返回轨道、帧数、时长。","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"本地媒体文件绝对路径"},"autoplay":{"type":"boolean","description":"打开后是否立即播放，默认 false"}},"required":["path"]}}',
+    '{"name":"mediakit_play_control","title":"播放控制","description":"控制共享原生播放器：play / pause / stop / seek / volume / status；返回当前状态、位置、时长、解码帧数与错误信息。","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["play","pause","stop","seek","volume","status"],"description":"控制动作"},"seconds":{"type":"number","description":"seek 的目标秒数"},"volume":{"type":"number","description":"volume 目标音量 0-1"}},"required":["action"]}}',
+    '{"name":"mediakit_stream_push","title":"推流到服务器","description":"把本地 MP4/MKV/FLAC 通过 RTMP 或 RTSP 推送到流媒体服务器；使用 Z-MediaKit 原生推流客户端，无外部进程。","inputSchema":{"type":"object","properties":{"protocol":{"type":"string","enum":["rtmp","rtsp"],"description":"流协议，默认 rtmp"},"url":{"type":"string","description":"推流服务器 URL，如 rtmp://127.0.0.1:1935/live/demo"},"input_path":{"type":"string","description":"输入媒体文件 MP4/MKV/FLAC"},"realtime":{"type":"boolean","description":"是否按原始时间轴发送，默认 true"},"timeout_ms":{"type":"integer","description":"连接/读超时毫秒，默认 15000"}},"required":["url","input_path"]}}',
+    '{"name":"mediakit_stream_pull","title":"拉流录制","description":"从 RTMP/RTSP 流地址拉流，将收到的音视频样本封装为 MP4/MKV（可用桌面播放器继续打开预览）；受时长上限控制。","inputSchema":{"type":"object","properties":{"protocol":{"type":"string","enum":["rtmp","rtsp"],"description":"流协议，默认 rtmp"},"url":{"type":"string","description":"流地址，如 rtmp://127.0.0.1:1935/live/demo"},"output_path":{"type":"string","description":"录制输出路径（.mkv/.mp4）"},"duration_seconds":{"type":"integer","description":"录制时长上限（秒），默认 8"},"timeout_ms":{"type":"integer","description":"无数据超时毫秒，默认 5000"}},"required":["url","output_path"]}}',
+    '{"name":"mediakit_stream_server","title":"内置流媒体中继服务","description":"启动/停止/查询本进程内置 RTMP 或 RTSP 中继服务器（默认 RTMP 127.0.0.1:1935），支持推流后再拉流环回。","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop","status"],"description":"服务动作"},"protocol":{"type":"string","enum":["rtmp","rtsp"],"description":"协议，默认 rtmp"},"host":{"type":"string","description":"监听地址，默认 127.0.0.1"},"port":{"type":"integer","description":"端口，默认 RTMP 1935 / RTSP 8554"}},"required":["action"]}}'
   );
 
 function ArgStr(AArgs: TJSONObject; const AName, ADef: string): string;
@@ -145,6 +152,48 @@ begin
     Exit;
   try
     Result := v.AsInteger;
+  except
+    Result := ADef;
+  end;
+end;
+
+function ArgBool(AArgs: TJSONObject; const AName: string; ADef: Boolean): Boolean;
+var
+  v: TJSONData;
+begin
+  Result := ADef;
+  if AArgs = nil then
+    Exit;
+  v := AArgs.Find(AName);
+  if v = nil then
+    Exit;
+  if v.JSONType = jtNull then
+    Exit;
+  try
+    Result := v.AsBoolean;
+  except
+    try
+      Result := v.AsInteger <> 0;
+    except
+      Result := ADef;
+    end;
+  end;
+end;
+
+function ArgFloat(AArgs: TJSONObject; const AName: string; ADef: Double): Double;
+var
+  v: TJSONData;
+begin
+  Result := ADef;
+  if AArgs = nil then
+    Exit;
+  v := AArgs.Find(AName);
+  if v = nil then
+    Exit;
+  if v.JSONType = jtNull then
+    Exit;
+  try
+    Result := v.AsFloat;
   except
     Result := ADef;
   end;
@@ -298,6 +347,48 @@ var
   content: TJSONArray;
   item: TJSONObject;
   summary: string;
+  action, protocol, host, serr, sstats: string;
+  stopFlag: Boolean;
+  aPlay: Boolean;
+  secs, vol: Double;
+  pbState: TStudioPlaybackState;
+  srvProto: TStudioStreamProtocol;
+  srvPort: Integer;
+
+  procedure PutPlaybackState(AObj: TJSONObject; const S: TStudioPlaybackState);
+  var
+    stateName: string;
+  begin
+    if AObj = nil then
+      Exit;
+    case S.State of
+      cpsClosed: stateName := 'closed';
+      cpsReady: stateName := 'ready';
+      cpsPlaying: stateName := 'playing';
+      cpsPaused: stateName := 'paused';
+      cpsEnded: stateName := 'ended';
+    else
+      stateName := 'unknown';
+    end;
+    AObj.Add('opened', S.Opened);
+    AObj.Add('file', S.FileName);
+    AObj.Add('state', stateName);
+    AObj.Add('has_video', S.HasVideo);
+    AObj.Add('has_audio', S.HasAudio);
+    AObj.Add('width', S.Width);
+    AObj.Add('height', S.Height);
+    AObj.Add('video_codec', S.VideoCodec);
+    AObj.Add('audio_codec', S.AudioCodec);
+    AObj.Add('duration_seconds', S.DurationSeconds);
+    AObj.Add('position_seconds', S.PositionSeconds);
+    AObj.Add('decoded_video_frames', S.DecodedVideoFrames);
+    AObj.Add('audio_frames', S.AudioFrameCount);
+    AObj.Add('sample_rate', S.AudioSampleRate);
+    AObj.Add('channels', S.AudioChannels);
+    AObj.Add('volume', S.Volume);
+    AObj.Add('info', S.InfoText);
+    AObj.Add('last_error', S.LastError);
+  end;
 begin
   AIsError := False;
   text := '';
@@ -419,6 +510,280 @@ begin
     AIsError := not res.Ok;
     summary := res.Summary;
   end
+  else if AName = 'mediakit_transcode_video' then
+  begin
+    path := ArgStr(AArgs, 'input_path', '');
+    outpath := ArgStr(AArgs, 'output_path', '');
+    fmt := ArgStr(AArgs, 'format', '');
+    ccodec := ArgStr(AArgs, 'video_codec', 'h264');
+    acodec := ArgStr(AArgs, 'audio_codec', 'aac');
+    q := ArgInt(AArgs, 'quality', 24);
+    br := ArgInt(AArgs, 'bitrate_kbps', 128);
+    if (path = '') or (outpath = '') then
+    begin
+      AIsError := True;
+      st := TJSONObject.Create;
+      st.Add('ok', False);
+      st.Add('error', 'missing_parameter');
+      st.Add('parameter', 'input_path/output_path');
+      text := '缺少必填参数：input_path、output_path 均需提供';
+      summary := '缺参数';
+    end
+    else
+    begin
+      OpTranscodeVideo(path, outpath, fmt, ccodec, acodec, q, br, nil, nil, res);
+      st := OutcomeStructured(res);
+      text := OutcomeText(res);
+      AIsError := not res.Ok;
+      summary := res.Summary;
+    end;
+  end
+  else if AName = 'mediakit_play_open' then
+  begin
+    path := ArgStr(AArgs, 'path', '');
+    aPlay := ArgBool(AArgs, 'autoplay', False);
+    if path = '' then
+    begin
+      AIsError := True;
+      st := TJSONObject.Create;
+      st.Add('ok', False);
+      st.Add('error', 'missing_parameter');
+      st.Add('parameter', 'path');
+      text := '缺少必填参数 path';
+      summary := '缺参数 path';
+    end
+    else if SharedPlayback.OpenFile(path, serr) then
+    begin
+      if aPlay then
+      begin
+        aPlay := SharedPlayback.Play(serr);
+        if not aPlay then
+        begin
+          AIsError := True;
+          text := '媒体已打开，但播放启动失败: ' + serr;
+          summary := '播放启动失败';
+        end
+        else
+        begin
+          text := '已打开并开始播放: ' + ExtractFileName(path);
+          summary := 'playing ' + ExtractFileName(path);
+        end;
+      end
+      else
+      begin
+        text := '已打开媒体: ' + ExtractFileName(path);
+        summary := 'opened ' + ExtractFileName(path);
+      end;
+      pbState := SharedPlayback.Snapshot;
+      st := TJSONObject.Create;
+      st.Add('ok', not AIsError);
+      st.Add('error', serr);
+      PutPlaybackState(st, pbState);
+      if pbState.InfoText <> '' then
+        text := text + #10 + pbState.InfoText;
+    end
+    else
+    begin
+      AIsError := True;
+      st := TJSONObject.Create;
+      st.Add('ok', False);
+      st.Add('error', serr);
+      text := '打开媒体失败: ' + serr;
+      summary := 'open failed';
+    end;
+  end
+  else if AName = 'mediakit_play_control' then
+  begin
+    action := LowerCase(ArgStr(AArgs, 'action', 'status'));
+    serr := '';
+    if action = 'play' then
+    begin
+      if SharedPlayback.Play(serr) then
+      begin
+        text := '播放已开始';
+        summary := 'play';
+      end
+      else
+      begin
+        AIsError := True;
+        text := '播放失败: ' + serr;
+        summary := 'play failed';
+      end;
+    end
+    else if action = 'pause' then
+    begin
+      SharedPlayback.Pause;
+      text := '播放已暂停';
+      summary := 'pause';
+    end
+    else if action = 'stop' then
+    begin
+      SharedPlayback.Stop;
+      text := '播放已停止并回到开头';
+      summary := 'stop';
+    end
+    else if action = 'seek' then
+    begin
+      secs := ArgFloat(AArgs, 'seconds', 0);
+      if SharedPlayback.Seek(secs, serr) then
+      begin
+        text := Format('已跳转到 %.2f 秒', [secs]);
+        summary := 'seek';
+      end
+      else
+      begin
+        AIsError := True;
+        text := '跳转失败: ' + serr;
+        summary := 'seek failed';
+      end;
+    end
+    else if action = 'volume' then
+    begin
+      vol := ArgFloat(AArgs, 'volume', 1);
+      SharedPlayback.SetVolume(vol);
+      text := Format('音量已设置为 %.2f', [vol]);
+      summary := 'volume';
+    end
+    else if action = 'status' then
+    begin
+      text := '播放器状态';
+      summary := 'status';
+    end
+    else
+    begin
+      AIsError := True;
+      text := '未知 action: ' + action;
+      summary := 'unknown action';
+    end;
+    pbState := SharedPlayback.Snapshot;
+    if (not AIsError) and (action <> 'status') then
+      text := text + '；' + pbState.InfoText;
+    st := TJSONObject.Create;
+    st.Add('ok', not AIsError);
+    st.Add('action', action);
+    st.Add('error', serr);
+    PutPlaybackState(st, pbState);
+  end
+  else if AName = 'mediakit_stream_push' then
+  begin
+    protocol := ArgStr(AArgs, 'protocol', 'rtmp');
+    path := ArgStr(AArgs, 'url', '');
+    outpath := ArgStr(AArgs, 'input_path', '');
+    aPlay := ArgBool(AArgs, 'realtime', True);
+    br := ArgInt(AArgs, 'timeout_ms', 15000);
+    if (path = '') or (outpath = '') then
+    begin
+      AIsError := True;
+      st := TJSONObject.Create;
+      st.Add('ok', False);
+      st.Add('error', 'missing_parameter');
+      st.Add('parameter', 'url/input_path');
+      text := '缺少必填参数：url、input_path 均需提供';
+      summary := '缺参数';
+    end
+    else
+    begin
+      OpStreamPush(protocol, path, outpath, aPlay, br, nil, nil, nil, res);
+      st := OutcomeStructured(res);
+      text := OutcomeText(res);
+      AIsError := not res.Ok;
+      summary := res.Summary;
+    end;
+  end
+  else if AName = 'mediakit_stream_pull' then
+  begin
+    protocol := ArgStr(AArgs, 'protocol', 'rtmp');
+    path := ArgStr(AArgs, 'url', '');
+    outpath := ArgStr(AArgs, 'output_path', '');
+    ch := ArgInt(AArgs, 'duration_seconds', 8);
+    br := ArgInt(AArgs, 'timeout_ms', 5000);
+    if (path = '') or (outpath = '') then
+    begin
+      AIsError := True;
+      st := TJSONObject.Create;
+      st.Add('ok', False);
+      st.Add('error', 'missing_parameter');
+      st.Add('parameter', 'url/output_path');
+      text := '缺少必填参数：url、output_path 均需提供';
+      summary := '缺参数';
+    end
+    else
+    begin
+      stopFlag := False;
+      OpStreamPull(protocol, path, outpath, ch, br, nil, nil, @stopFlag, res);
+      st := OutcomeStructured(res);
+      text := OutcomeText(res);
+      AIsError := not res.Ok;
+      summary := res.Summary;
+    end;
+  end
+  else if AName = 'mediakit_stream_server' then
+  begin
+    action := LowerCase(ArgStr(AArgs, 'action', 'status'));
+    protocol := ArgStr(AArgs, 'protocol', 'rtmp');
+    host := ArgStr(AArgs, 'host', '127.0.0.1');
+    if not ParseStreamProtocol(protocol, srvProto) then
+    begin
+      AIsError := True;
+      st := TJSONObject.Create;
+      st.Add('ok', False);
+      st.Add('error', 'unsupported protocol: ' + protocol);
+      text := '不支持的流协议: ' + protocol;
+      summary := 'bad protocol';
+    end
+    else
+    begin
+      if srvProto = sspRtmp then
+        srvPort := ArgInt(AArgs, 'port', 1935)
+      else
+        srvPort := ArgInt(AArgs, 'port', 8554);
+      serr := '';
+      if action = 'start' then
+      begin
+        if SharedStreamServer.Start(srvProto, host, srvPort, serr) then
+        begin
+          text := Format('%s 中继服务已启动：%s:%d',
+            [StreamProtocolName(srvProto), host, SharedStreamServer.Port]);
+          summary := 'server started';
+        end
+        else
+        begin
+          AIsError := True;
+          text := '启动失败: ' + serr;
+          summary := 'server start failed';
+        end;
+      end
+      else if action = 'stop' then
+      begin
+        SharedStreamServer.Stop;
+        text := '中继服务已停止';
+        summary := 'server stopped';
+      end
+      else if action = 'status' then
+      begin
+        if SharedStreamServer.Active then
+          text := SharedStreamServer.StatsText
+        else
+          text := '中继服务未启动';
+        summary := 'server status';
+      end
+      else
+      begin
+        AIsError := True;
+        text := '未知 action: ' + action;
+        summary := 'unknown action';
+      end;
+      sstats := SharedStreamServer.StatsText;
+      st := TJSONObject.Create;
+      st.Add('ok', not AIsError);
+      st.Add('action', action);
+      st.Add('running', SharedStreamServer.Active);
+      st.Add('protocol', StreamProtocolName(SharedStreamServer.Protocol));
+      st.Add('port', SharedStreamServer.Port);
+      st.Add('stats', sstats);
+      st.Add('error', serr);
+    end;
+  end
   else
   begin
     AIsError := True;
@@ -494,7 +859,7 @@ begin
     info.Add('version', FVersion);
     resultObj.Add('serverInfo', info);
     resultObj.Add('instructions',
-      'Z-MediaStudio：Z-MediaKit 桌面工具 + 原生 MCP API。先用 mediakit_probe 探测文件，再用 mux/demux/transcode/demo 工具处理；所有路径均为本机绝对路径。');
+      'Z-MediaStudio：Z-MediaKit 全能媒体工作台 + 原生 MCP API。支持探测、封装/解封装、音频批量转码、视频转码、共享播放器、RTMP/RTSP 推流/拉流/内置中继；先用 mediakit_probe 查看文件，再按需选工具，所有路径均为本机绝对路径。');
     AddLog('initialize → ok (protocol ' + MCP_PROTOCOL_VERSION + ')');
     Result := MakeResult(idData, resultObj);
   end
@@ -629,7 +994,7 @@ begin
     FBindHost := '127.0.0.1';
   FPort := APort;
   if (FPort <= 0) or (FPort > 65535) then
-    FPort := 19921;
+    FPort := 19931;
   FToken := Trim(AToken);
   FPath := Trim(APath);
   if FPath = '' then
