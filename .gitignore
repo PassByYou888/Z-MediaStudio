@@ -1,0 +1,42 @@
+# Build outputs and compiler intermediate files
+bin/
+dist/
+out/
+units/
+Temp/
+*.exe
+*.dll
+*.so
+*.dylib
+*.o
+*.ppu
+*.ppl
+*.a
+*.or
+*.rsj
+*.compiled
+*.identcache
+*.local
+*.res
+*.skincache
+*.stat
+*.tds
+*.dcu
+*.dcp
+*.map
+*.dbg
+*.log
+
+# Local runtime data
+data/
+*.lps
+
+# Editor and OS noise
+.vs/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+Thumbs.db
+Desktop.ini
+.DS_Store

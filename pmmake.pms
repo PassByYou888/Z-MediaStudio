@@ -1,0 +1,34 @@
+# Z-MediaStudio project definition for PascalMake (pmmake).
+# Source: src\zmediastudio.lpr; generated project file: src\zmediastudio.lpi.
+# All paths are relative to this script; no drive letters or machine paths.
+#
+# Dependency closure:
+#   mediakit\  - MediaKit.* units copied from upstream Z-MediaKit src
+#   dep\       - Z-MediaKit dependency closure (Z.Core, codecs, MiniAudio, ...)
+
+defaults begin
+  kind        = lcl;
+  apptype     = gui;
+  optimize    = 2;
+  debuginfo   = on;
+  modes       = Debug, Release;
+  defaultmode = Release;
+  unitpath    = 'src', 'mediakit', 'dep';
+  output      = 'bin';
+  intdir      = 'Temp\dcu\ZMediaStudio';
+  emitpaths   = off;
+  scan        = off;
+end;
+
+project ZMediaStudio begin
+  kind   = lcl;
+  source = 'src\zmediastudio.lpr';
+  unit   = 'src\MediaKitStudio.Theme.pas',
+           'src\MediaKitStudio.ConsoleIO.pas',
+           'src\MediaKitStudio.Audio.pas',
+           'src\MediaKitStudio.Core.pas',
+           'src\MediaKitStudio.Mcp.pas',
+           'src\MediaKitStudio.Cli.pas',
+           'src\MediaKitStudio.About.pas',
+           'src\MediaKitStudio.Main.pas';
+end;
