@@ -29,9 +29,11 @@ project ZMediaStudio begin
            'src\MediaKitStudio.Stream.pas',
            'src\MediaKitStudio.Playback.pas',
            'src\MediaKitStudio.Tasks.pas',
+           'src\MediaKitStudio.ProcessBus.pas',
            'src\MediaKitStudio.Core.pas',           'src\MediaKitStudio.Mcp.pas',
            'src\MediaKitStudio.Cli.pas',
            'src\MediaKitStudio.GdiPlus.pas',
            'src\MediaKitStudio.Render.pas',
+           'src\MediaKitStudio.Theme.pas',
            'src\MediaKitStudio.Shell.pas',           'src\MediaKitStudio.Main.pas';
 end;

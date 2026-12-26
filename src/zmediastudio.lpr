@@ -8,13 +8,14 @@ program zmediastudio;
 
 uses
   Interfaces, Forms, SysUtils, Classes,
-  MediaKitStudio.Cli, MediaKitStudio.Main;
+  MediaKitStudio.Cli, MediaKitStudio.ProcessBus, MediaKitStudio.Main;
 
 var
   code: Integer;
   E: Exception;
   L: TStringList;
 begin
+  StudioConfigureFromCommandLine;
   if WantsCli then
   begin
     code := RunCli;
