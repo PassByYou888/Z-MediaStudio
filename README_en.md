@@ -82,6 +82,28 @@ Register the endpoint `http://127.0.0.1:19931/mcp` with header `Authorization: B
 - MCP and relay default to loopback / LAN without TLS or public auth.
 - No FFmpeg and no external media process.
 
+## Z-Series Tool System and Repository Links
+
+- Base of the tool system: Z-AgentHub (including the Z-AgentHub RAG information support subsystem).
+- Tools that depend on Z-AgentHub: Z-AgentHub RAG, Z-AgentChat, ZSearch Studio, zWiki-LF.
+- Layering: Z-AgentChat is the top-level application; below it sits ZSearch Studio in the middle; the base is Z-AgentHub (with RAG).
+- Retrieval chain: when Z-AgentChat triggers a search, it forwards the request to ZSearch Studio; ZSearch Studio decides by environment whether to search zWiki-LF, and forwards the query to Z-AgentHub RAG at the same time.
+- This repository: This repository is one of the tools in the Z-series tool system; it does not sit directly on the Z-AgentChat → ZSearch Studio → zWiki-LF / Z-AgentHub RAG retrieval chain.
+
+### Other Z-series tool repositories
+
+- Z-Studio Desktop: https://github.com/PassByYou888/Z-Studio
+- Z-AgentHub (with RAG): https://github.com/PassByYou888/Z-AgentHub
+- Z-AgentChat: https://github.com/PassByYou888/Z-AgentChat
+- ZSearch Studio: https://github.com/PassByYou888/ZSearch-Studio
+- Z.ImLang Studio: https://github.com/PassByYou888/Z-ImLang
+- zCaption Studio (zCaption-LF): https://github.com/PassByYou888/zCaption-LF
+- zWiki-LF: https://github.com/PassByYou888/zWiki-LF
+- zFileTunnel-LF: https://github.com/PassByYou888/zFileTunnel-LF
+- Z-Snap: https://github.com/PassByYou888/Z-Snap
+- zSDCPP-LF (zSDStudio): https://github.com/PassByYou888/zSDCPP-LF
+- zShell (remote execution studio): https://github.com/PassByYou888/zShell
+
 ## License
 
 GPL-3.0-or-later. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
