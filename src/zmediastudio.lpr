@@ -24,7 +24,8 @@ begin
     Halt(code);
   end;
   try
-    Application.Scaled := False;
+    Application.Scaled := True;
+    RequireDerivedFormResource := True;
     Application.Initialize;
     Application.Title := 'Z-MediaStudio';
     Application.CreateForm(TMediaKitStudioMainForm, ZMediaStudioMainForm);
